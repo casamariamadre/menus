@@ -1,5 +1,5 @@
 /* Sube VERSION en cada cambio para que los móviles se actualicen. */
-var VERSION = 'mm-menus-v0.2.0';
+var VERSION = 'mm-menus-v0.2.1';
 var ARCHIVOS = ['./', 'index.html', 'styles.css', 'config.js', 'alergenos.js', 'datos-demo.js', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/logo-casa-maria-madre.png'];
 self.addEventListener('install', function (e) {
@@ -7,11 +7,12 @@ self.addEventListener('install', function (e) {
 });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (ks) {
-    return Promise.all(ks.filter(function (k) { return k !== VERSION; }).map(function (k) { return caches.delete(k); }));
+    return Promise.all(ks.filter(function (k) { return k !== VERSION && k.indexOf('mm-menus-') === 0; /* solo borra versiones antiguas de Menús */ }).map(function (k) { return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
 });
 self.addEventListener('fetch', function (e) {
-  if (e.request.method !== 'GET') return;
+  var url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return; // solo se guardan los archivos de esta dirección
   e.respondWith(fetch(e.request).then(function (r) {
     var copia = r.clone(); caches.open(VERSION).then(function (c) { c.put(e.request, copia); }); return r;
   }).catch(function () { return caches.match(e.request); }));

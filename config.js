@@ -10,6 +10,6 @@ window.CONFIG = {
   API_URL: '',
   NOMBRE_CASA: 'Casa María Madre',
   NOMBRE_APP: 'Menús',
-  VERSION: '0.2.0',
+  VERSION: '0.2.1',
   TELEFONO_AVISO: ''
 };

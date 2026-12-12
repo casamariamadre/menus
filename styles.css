@@ -320,3 +320,8 @@ span.chip-m { display: inline-block; padding: 1px 8px; font-size: 12px; }
   .a4 [contenteditable] { outline: none !important; background: none !important; }
   .a4 .al, .a4 .sin-al { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+.volver-panel { flex: none; margin-right: 10px; text-decoration: none; }
+.volver-panel ~ .barra-titulo { flex: 1 1 auto; }
+.volver-panel svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.volver-panel:active { opacity: .6; }
