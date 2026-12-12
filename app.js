@@ -1597,7 +1597,7 @@
     var f = estado.filtroPlatos;
     var todosVivos = Datos.lista('platos');
     var cont = function (st) { return todosVivos.filter(function (p) { return p.estado === st; }).length; };
-    var html = segmentoPlatos('platos') + '<div class="fila-btns" style="margin:0 0 12px"><button class="btn" onclick="A.nuevoPlato()">+ Nuevo plato</button><button class="btn sec" onclick="A.ir(\'/ingrediente/nuevo\')">+ Nuevo ingrediente</button></div>';
+    var html = segmentoPlatos('platos') + '<div class="btns-arriba"><button class="btn" onclick="A.nuevoPlato()">+ Nuevo plato</button><button class="btn sec" onclick="A.ir(\'/ingrediente/nuevo\')">+ Nuevo ingrediente</button></div>';
     html += '<input class="entrada" id="buscaPl" placeholder="Buscar plato…" value="' + esc(estado.buscaPlatos) + '" style="margin-bottom:10px">';
     html += '<div class="chips" style="margin-bottom:10px">' + [['todos', 'Todos'], ['aprobado', 'Aprobados'], ['pendiente', 'Pendientes (' + cont('pendiente') + ')'], ['corregir', 'Corregir (' + cont('corregir') + ')']].map(function (x) {
       return '<button class="chip' + (f === x[0] ? ' activo' : '') + '" onclick="A.filtrarPlatos(\'' + x[0] + '\')">' + x[1] + '</button>';
@@ -1789,8 +1789,8 @@
   // =====================================================================
   function vIngredientes() {
     titulo('Ingredientes', '/compras');
-    var html = '<input class="entrada" id="buscaIng" placeholder="Buscar ingrediente…" style="margin-bottom:10px"><div id="listaIng"></div>' +
-      '<button class="btn ancho" onclick="A.ir(\'/ingrediente/nuevo\')">+ Nuevo ingrediente</button>';
+    var html = '<div class="btns-arriba"><button class="btn" onclick="A.ir(\'/ingrediente/nuevo\')">+ Nuevo ingrediente</button></div>' +
+      '<input class="entrada" id="buscaIng" placeholder="Buscar ingrediente…" style="margin-bottom:10px"><div id="listaIng"></div>';
     pintar(html);
     function lista(q) {
       q = norm(q);
@@ -1825,14 +1825,14 @@
     if (!esAdmin()) { pintar('<div class="vacio">Solo administración cambia las categorías.</div>'); return; }
     var lista = categorias(), ings = Datos.lista('ingredientes');
     var uso = function (c) { return ings.filter(function (i) { return (i.categoria || 'Otros') === c; }).length; };
-    var html = '<p class="sub">Ordenan los ingredientes y agrupan la compra mientras un ingrediente no tenga proveedor. Son también las de «Qué nos sirve» de los proveedores.</p>';
+    var html = '<div class="btns-arriba"><button class="btn" onclick="A.catNueva()">+ Añadir categoría</button></div><p class="sub">Ordenan los ingredientes y agrupan la compra mientras un ingrediente no tenga proveedor. Son también las de «Qué nos sirve» de los proveedores.</p>';
     html += '<div class="tarjeta fina">' + lista.map(function (c, n) {
       return '<div class="fila"><span class="izq"><b>' + esc(c) + '</b> <span class="sub peq">' + plural(uso(c), 'ingrediente', 'ingredientes') + '</span></span>' +
         '<span class="der cat-acc"><button class="btn mini borde" ' + (n ? '' : 'disabled ') + 'onclick="A.catMover(' + n + ',-1)" aria-label="Subir">↑</button>' +
         '<button class="btn mini borde" ' + (n < lista.length - 1 ? '' : 'disabled ') + 'onclick="A.catMover(' + n + ',1)" aria-label="Bajar">↓</button>' +
         '<button class="btn mini borde" onclick="A.catRenombrar(' + n + ')">Renombrar</button>' +
         (uso(c) ? '' : '<button class="btn mini borde" onclick="A.catQuitar(' + n + ')">Quitar</button>') + '</span></div>';
-    }).join('') + '<button class="enlace" onclick="A.catNueva()">+ Añadir categoría</button></div>';
+    }).join('') + '</div>';
     var pend = ings.filter(function (i) { return (i.seccion || '').trim() || lista.indexOf(i.categoria || 'Otros') < 0; });
     html += '<h3>Unificar con las secciones antiguas</h3>';
     if (!pend.length) html += '<div class="vacio">Todos los ingredientes tienen ya una categoría de la lista.</div>';
@@ -2980,12 +2980,12 @@
   function vGestorDemo(id) {
     titulo('Eventos de prueba', id ? '/gestor-demo' : '/mas');
     if (id) { formGestor(id); return; }
-    var html = '<div class="avisos gris">Solo en modo demostración. Aquí se imita lo que llegará de la app de gestión, para probar cómo reacciona la app de menús. En la versión real, estos datos no se pueden tocar desde aquí.</div>';
+    var html = '<div class="btns-arriba"><button class="btn" onclick="A.ir(\'/gestor-demo/nuevo\')">+ Nuevo evento de prueba</button></div><div class="avisos gris">Solo en modo demostración. Aquí se imita lo que llegará de la app de gestión, para probar cómo reacciona la app de menús. En la versión real, estos datos no se pueden tocar desde aquí.</div>';
     html += '<div class="tarjeta fina">' + Datos.lista('eventos').sort(function (a, b) { return a.entrada < b.entrada ? -1 : 1; }).map(function (e) {
       return '<div class="fila toca" onclick="A.ir(\'/gestor-demo/' + jsq(e.id) + '\')"><span class="izq"><b>' + esc(e.grupo) + '</b> ' + etiquetasEvento(e) +
         (e.horaConfirmada === false ? '<span class="etiqueta pendiente">Hora por confirmar</span> ' : '') +
         '<br><span class="sub">' + rango(e) + ' · ' + e.personas + ' pers.</span></span><span class="der">›</span></div>';
-    }).join('') + '</div><button class="btn ancho" onclick="A.ir(\'/gestor-demo/nuevo\')">+ Nuevo evento de prueba</button>';
+    }).join('') + '</div>';
     pintar(html);
   }
 
@@ -3151,7 +3151,7 @@
     titulo('Platos');
     var ms = Datos.lista('menus').sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
     var ab = estado.arbolMenus || (estado.arbolMenus = {});
-    var html = segmentoPlatos('menus') + '<div class="fila-btns" style="margin:0 0 12px"><button class="btn" onclick="A.ir(\'/menu-editar/nuevo\')">+ Nuevo menú</button></div>';
+    var html = segmentoPlatos('menus') + '<div class="btns-arriba"><button class="btn" onclick="A.ir(\'/menu-editar/nuevo\')">+ Nuevo menú</button></div>';
     if (!ms.length) { pintar(html + '<div class="vacio">Aún no hay menús guardados. Crea uno o, desde una comida, «Guardar como menú».</div>'); return; }
     var grupos = [], ix = {};
     ms.forEach(function (m) { var k = m.modalidad || ''; if (!ix[k]) { ix[k] = { k: k, l: [] }; grupos.push(ix[k]); } ix[k].l.push(m); });
@@ -3377,11 +3377,10 @@
     Datos.personas().then(function (lista) {
       cachePersonas = lista || [];
       if (location.hash !== '#/personas') return;
-      var html = '<div class="tarjeta fina">' + (cachePersonas.length ? cachePersonas.slice().sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); }).map(function (p) {
+      var html = '<div class="btns-arriba"><button class="btn" onclick="A.ir(\'/personas/nueva\')">+ Nueva persona</button></div><div class="tarjeta fina">' + (cachePersonas.length ? cachePersonas.slice().sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); }).map(function (p) {
         return '<div class="fila toca" onclick="A.ir(\'/personas/' + jsq(p.id) + '\')"><span class="izq"><b' + (p.activa ? '' : ' style="color:var(--texto-2);text-decoration:line-through"') + '>' + esc(p.nombre) + '</b><br>' +
           '<span class="sub">' + esc(papelN(p.papel)) + (p.activa ? '' : ' · no activa') + '</span></span><span class="der">›</span></div>';
       }).join('') : '<p class="sub">Todavía no hay personas.</p>') + '</div>' +
-        '<button class="btn ancho" onclick="A.ir(\'/personas/nueva\')">+ Nueva persona</button>' +
         '<p class="sub peq">Solo puede haber una supervisora: si eliges a otra, la anterior pasa a cocinera. Las claves no se ven nunca; si alguien la olvida, ponle una nueva.</p>';
       pintar(html);
     }, function (e) {
