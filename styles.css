@@ -437,8 +437,6 @@ h4.dia-turnos { margin: 10px 4px 6px; font-size: 12px; text-transform: uppercase
 /* ---------- Turnos en árbol (0.5.2) ---------- */
 .barra-arbol { display: flex; gap: 8px; align-items: stretch; margin-bottom: 12px; }
 .barra-arbol .segmento { flex: 1; margin-bottom: 0; }
-.barra-arbol .plegar { min-height: 0; padding: 6px 12px; font-size: 14px; white-space: nowrap; }
-.barra-arbol .plegar[disabled] { opacity: .45; }
 .migas { position: sticky; top: 52px; z-index: 5; background: var(--pri-suave); color: var(--pri); font-size: 13px; font-weight: 700; border-radius: 10px; padding: 7px 12px; margin-bottom: 10px; box-shadow: var(--sombra); }
 .arbol { background: #fff; border: 1.5px solid var(--linea); border-radius: 12px; padding: 4px; }
 .nodo { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; background: none; border: 0; border-radius: 9px; padding: 9px 8px; min-height: 48px; color: var(--texto); }
@@ -461,3 +459,12 @@ h4.dia-turnos { margin: 10px 4px 6px; font-size: 12px; text-transform: uppercase
 .ficha-turno .fila-btns { margin-top: 0; }
 .ficha-turno .ultimo-paso { margin-top: 0; }
 .lista-personas { display: flex; flex-direction: column; max-height: 45vh; overflow-y: auto; border: 1.5px solid var(--linea); border-radius: 10px; padding: 2px 10px; margin: 8px 0; }
+/* ---------- Solicitar ayuda (0.5.3) ---------- */
+.etq-ayuda { display: inline-block; align-self: flex-start; margin-top: 3px; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 8px; background: var(--mor-suave); color: var(--mor); white-space: nowrap; }
+.nodo-res .r.ayuda { background: var(--mor-suave); color: var(--mor); }
+.marca-ayuda { position: absolute; inset: 0; border: 2.5px solid var(--mor); border-radius: inherit; pointer-events: none; z-index: 3; }  /* día con petición de ayuda: marco morado */
+.caja-ayuda { display: flex; flex-direction: column; gap: 4px; background: var(--mor-suave); border-left: 3px solid var(--mor); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
+.caja-ayuda b { color: var(--mor); }
+.caja-ayuda .fila-btns { margin-top: 4px; }
+.btn.ayuda { background: var(--mor); color: #fff; }
+.ayuda-hecha { font-size: 13px; font-weight: 600; color: var(--mor); }
