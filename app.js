@@ -80,7 +80,27 @@
     corregir: { nombre: 'Requiere corrección', clase: 'corregir' }
   };
   var UNIDADES = ['g', 'ml', 'ud.'];
-  var CATEGORIAS = ['Carnes', 'Pescados', 'Huevos y lácteos', 'Verduras y frutas', 'Despensa', 'Aceites y condimentos', 'Otros'];
+  var CATEGORIAS = ['Carnes', 'Pescados', 'Huevos y lácteos', 'Verduras y frutas', 'Despensa', 'Aceites y condimentos', 'Otros'];   // lista antigua (0.5.6)
+  // 0.5.7: lista única de categorías, editable por administración (ajuste «ingredientes.categorias»)
+  var CATEGORIAS_DEF = ['Carnes', 'Pescados', 'Charcutería', 'Huevos y lácteos', 'Frutas y verduras', 'Panadería', 'Despensa', 'Aceites y condimentos', 'Bebidas', 'Droguería y limpieza', 'Lencería y habitaciones', 'Otros'];
+  function categorias() { var v = Datos.ajuste('ingredientes.categorias'); return Array.isArray(v) && v.length ? v.slice() : CATEGORIAS_DEF.slice(); }
+  /** Categorías para agrupar: las de la lista y, al final, las que usen los ingredientes y no estén en ella. */
+  function categoriasConUsadas(lista) {
+    var c = categorias();
+    (lista || []).forEach(function (i) { var k = i.categoria || 'Otros'; if (c.indexOf(k) < 0) c.push(k); });
+    return c;
+  }
+  var MAPA_SECCION = { 'Carnicería': 'Carnes', 'Pescadería': 'Pescados', 'Charcutería': 'Charcutería', 'Frutería': 'Frutas y verduras', 'Lácteos': 'Huevos y lácteos',
+    'Despensa': 'Despensa', 'Droguería': 'Droguería y limpieza', 'Panadería': 'Panadería', 'Bebidas': 'Bebidas' };
+  var MAPA_CAT_ANTIGUA = { 'Verduras y frutas': 'Frutas y verduras' };
+  /** Categoría propuesta al unificar categoría + sección. */
+  function categoriaPropuesta(i) {
+    var lista = categorias(), sec = (i.seccion || '').trim();
+    var porSec = MAPA_SECCION[sec] || (lista.indexOf(sec) >= 0 ? sec : '');
+    if (porSec && lista.indexOf(porSec) >= 0) return porSec;
+    var c = MAPA_CAT_ANTIGUA[i.categoria] || i.categoria || 'Otros';
+    return lista.indexOf(c) >= 0 ? c : 'Otros';
+  }
   var SECCIONES = ['Congelados', 'Carnicería', 'Pescadería', 'Charcutería', 'Frutería', 'Lácteos', 'Despensa', 'Droguería', 'Otros'];
 
   // =====================================================================
@@ -579,6 +599,7 @@
         case 'ayuda': marcarMenu('mas'); vAyuda(); break;
         case 'gestor-demo': marcarMenu('mas'); if (HOJA) { ir('/mas'); break; } vGestorDemo(a); break;
         case 'personas': marcarMenu('mas'); vPersonas(a); break;
+        case 'categorias': marcarMenu('mas'); vCategorias(); break;
         default: ir('/panel');
       }
       pintarBadgeTurnos();
@@ -1667,7 +1688,7 @@
     var margenGen = margenCompraGeneral();
     titulo(p ? 'Editar plato' : 'Nuevo plato', p ? '/plato/' + p.id : '/platos');
     var ingsVivos = Datos.lista('ingredientes');
-    var opsIng = '<option value="">Elige ingrediente…</option>' + CATEGORIAS.map(function (cat) {
+    var opsIng = '<option value="">Elige ingrediente…</option>' + categoriasConUsadas(ingsVivos).map(function (cat) {
       var g = ingsVivos.filter(function (i) { return (i.categoria || 'Otros') === cat; }).sort(function (x, y) { return x.nombre.localeCompare(y.nombre, 'es'); });
       return g.length ? '<optgroup label="' + cat + '">' + g.map(function (i) { return '<option value="' + esc(i.id) + '">' + esc(i.nombre) + ' (' + i.unidad + ')</option>'; }).join('') + '</optgroup>' : '';
     }).join('');
@@ -1733,7 +1754,7 @@
   function ingRapido() {
     modal('Nuevo ingrediente', '<label class="campo"><span>Nombre</span><input class="entrada" id="qNom"></label>' +
       '<label class="campo"><span>Unidad</span><select class="entrada" id="qUni">' + UNIDADES.map(function (u) { return '<option>' + u + '</option>'; }).join('') + '</select></label>' +
-      '<label class="campo"><span>Categoría</span><select class="entrada" id="qCat">' + CATEGORIAS.map(function (c) { return '<option>' + c + '</option>'; }).join('') + '</select></label>' +
+      '<label class="campo"><span>Categoría</span><select class="entrada" id="qCat">' + categorias().map(function (c) { return '<option>' + c + '</option>'; }).join('') + '</select></label>' +
       '<p class="sub peq">Sus alérgenos se marcan después en Compras → Ingredientes. Quedará marcado «revisar etiqueta» hasta que lo hagas.</p><p class="error-txt" id="qErr" hidden></p><button class="btn ancho" id="qOk">Crear y añadir</button>');
     $('#qOk').onclick = function () {
       var n = $('#qNom').value.trim();
@@ -1770,7 +1791,7 @@
       q = norm(q);
       var h = '';
       var todos = Datos.lista('ingredientes');
-      CATEGORIAS.forEach(function (cat) {
+      categoriasConUsadas(todos).forEach(function (cat) {
         var g = todos.filter(function (i) { return (i.categoria || 'Otros') === cat && (!q || norm(i.nombre).indexOf(q) >= 0); })
           .sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
         if (!g.length) return;
@@ -1785,6 +1806,71 @@
     $('#buscaIng').oninput = function () { lista(this.value); };
   }
 
+  // ---------- Categorías de ingredientes (0.5.7) ----------
+  function vCategorias() {
+    titulo('Categorías', '/mas');
+    if (!esAdmin()) { pintar('<div class="vacio">Solo administración cambia las categorías.</div>'); return; }
+    var lista = categorias(), ings = Datos.lista('ingredientes');
+    var uso = function (c) { return ings.filter(function (i) { return (i.categoria || 'Otros') === c; }).length; };
+    var html = '<p class="sub">Ordenan los ingredientes y agrupan la compra mientras un ingrediente no tenga proveedor. Son también las de «Qué nos sirve» de los proveedores.</p>';
+    html += '<div class="tarjeta fina">' + lista.map(function (c, n) {
+      return '<div class="fila"><span class="izq"><b>' + esc(c) + '</b> <span class="sub peq">' + plural(uso(c), 'ingrediente', 'ingredientes') + '</span></span>' +
+        '<span class="der cat-acc"><button class="btn mini borde" ' + (n ? '' : 'disabled ') + 'onclick="A.catMover(' + n + ',-1)" aria-label="Subir">↑</button>' +
+        '<button class="btn mini borde" ' + (n < lista.length - 1 ? '' : 'disabled ') + 'onclick="A.catMover(' + n + ',1)" aria-label="Bajar">↓</button>' +
+        '<button class="btn mini borde" onclick="A.catRenombrar(' + n + ')">Renombrar</button>' +
+        (uso(c) ? '' : '<button class="btn mini borde" onclick="A.catQuitar(' + n + ')">Quitar</button>') + '</span></div>';
+    }).join('') + '<button class="enlace" onclick="A.catNueva()">+ Añadir categoría</button></div>';
+    var pend = ings.filter(function (i) { return (i.seccion || '').trim() || lista.indexOf(i.categoria || 'Otros') < 0; });
+    html += '<h3>Unificar con las secciones antiguas</h3>';
+    if (!pend.length) html += '<div class="vacio">Todos los ingredientes tienen ya una categoría de la lista.</div>';
+    else {
+      html += '<p class="sub">Antes, cada ingrediente tenía categoría y además «proveedor o sección» en texto libre. Revisa la categoría propuesta para cada uno y pulsa «Aplicar». Las secciones antiguas se borran (el proveedor se elegirá de la lista de proveedores).</p>' +
+        '<div class="tarjeta fina">' + pend.sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); }).map(function (i) {
+          var prop = categoriaPropuesta(i);
+          return '<div class="fila"><span class="izq"><b>' + esc(i.nombre) + '</b><br><span class="sub peq">Ahora: ' + esc(i.categoria || '—') + (i.seccion ? ' · sección «' + esc(i.seccion) + '»' : '') + '</span></span>' +
+            '<select class="entrada cat-sel" data-id="' + esc(i.id) + '">' + lista.map(function (c) { return '<option' + (c === prop ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></div>';
+        }).join('') + '</div><div class="fila-btns"><button class="btn" onclick="A.catAplicar()">Aplicar a ' + plural(pend.length, 'ingrediente', 'ingredientes') + '</button></div>';
+    }
+    pintar(html);
+  }
+  var accionesCategorias = {
+    catMover: function (n, d) { var l = categorias(), x = l[n]; l.splice(n, 1); l.splice(n + d, 0, x); Datos.ponerAjuste('ingredientes.categorias', l); render(); },
+    catNueva: function () {
+      modal('Nueva categoría', '<label class="campo"><span>Nombre</span><input class="entrada" id="catN" maxlength="40"></label><div class="fila-btns"><button class="btn borde" onclick="A.cerrar()">Cancelar</button><button class="btn" id="catOk">Añadir</button></div>');
+      $('#catOk').onclick = function () {
+        var v = $('#catN').value.trim(), l = categorias();
+        if (!v) return;
+        if (l.some(function (c) { return norm(c) === norm(v); })) { toast('Ya existe.'); return; }
+        var o = l.indexOf('Otros'); if (o >= 0) l.splice(o, 0, v); else l.push(v);
+        Datos.ponerAjuste('ingredientes.categorias', l); cerrar(); render();
+      };
+    },
+    catRenombrar: function (n) {
+      var l = categorias(), viejo = l[n];
+      modal('Renombrar categoría', '<label class="campo"><span>Nombre</span><input class="entrada" id="catN" maxlength="40" value="' + esc(viejo) + '"></label><p class="sub peq">Los ingredientes de «' + esc(viejo) + '» pasan al nombre nuevo.</p><div class="fila-btns"><button class="btn borde" onclick="A.cerrar()">Cancelar</button><button class="btn" id="catOk">Guardar</button></div>');
+      $('#catOk').onclick = function () {
+        var v = $('#catN').value.trim();
+        if (!v || v === viejo) { cerrar(); return; }
+        if (l.some(function (c, k) { return k !== n && norm(c) === norm(v); })) { toast('Ya existe.'); return; }
+        l[n] = v; Datos.ponerAjuste('ingredientes.categorias', l);
+        Datos.lista('ingredientes').forEach(function (i) { if ((i.categoria || 'Otros') === viejo) { i.categoria = v; Datos.poner('ingredientes', i); } });
+        cerrar(); toast('Renombrada.'); render();
+      };
+    },
+    catQuitar: function (n) { var l = categorias(); l.splice(n, 1); Datos.ponerAjuste('ingredientes.categorias', l); render(); },
+    catAplicar: function () {
+      var cambios = $$('.cat-sel').map(function (sel) { return { id: sel.dataset.id, cat: sel.value }; });
+      confirmar('Se cambia la categoría de ' + plural(cambios.length, 'ingrediente', 'ingredientes') + ' y se borran sus secciones antiguas. Queda en el historial de la hoja.', 'Aplicar', function () {
+        cambios.forEach(function (x) {
+          var i = Datos.uno('ingredientes', x.id); if (!i) return;
+          if (i.seccion === 'Congelados') i.congelado = true;
+          i.categoria = x.cat; i.seccion = ''; Datos.poner('ingredientes', i);
+        });
+        toast('Hecho: ' + plural(cambios.length, 'ingrediente actualizado', 'ingredientes actualizados') + '.'); render();
+      });
+    }
+  };
+
   function vIngredienteForm(id) {
     var i = id === 'nuevo' ? null : Datos.uno('ingredientes', id);
     if (id !== 'nuevo' && !i) { ir('/ingredientes'); return; }
@@ -1794,7 +1880,7 @@
     if (A._ing && A._ing.id === id) { b = A._ing.b; sel = A._ing.sel; }
     else {
       b = {}; campos.forEach(function (k) { b[k] = i ? i[k] : ''; });
-      if (!i) { b.unidad = 'g'; b.categoria = 'Despensa'; b.cantPres = 0; b.congelado = false; }
+      if (!i) { b.unidad = 'g'; b.categoria = categorias().indexOf('Despensa') >= 0 ? 'Despensa' : categorias()[0]; b.cantPres = 0; b.congelado = false; }
       sel = i ? i.alergenos.slice() : [];
     }
     A._ing = { id: id, b: b, sel: sel, repintar: function () { vIngredienteForm(id); } };
@@ -1805,15 +1891,14 @@
       '<label class="campo"><span>Unidad de las recetas</span></label><div class="chips" style="margin-bottom:12px">' + UNIDADES.map(function (u) {
         return '<button class="chip' + (b.unidad === u ? ' activo' : '') + '" onclick="A.unidadIng(\'' + u + '\')">' + u + '</button>';
       }).join('') + '</div>' +
-      '<label class="campo"><span>Categoría</span><select class="entrada" id="iCat">' + CATEGORIAS.map(function (c) { return '<option' + (b.categoria === c ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select></label></div>';
+      '<label class="campo"><span>Categoría</span><select class="entrada" id="iCat">' + categoriasConUsadas([{ categoria: b.categoria }]).map(function (c) { return '<option' + (b.categoria === c ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select></label></div>';
     html += '<h3>Compra</h3><div class="tarjeta">' +
       '<div class="dos"><label class="campo"><span>Presentación</span><input class="entrada" id="iPres" value="' + esc(b.presentacion) + '" placeholder="lata de 3 kg"></label>' +
       '<label class="campo"><span>Cantidad por presentación (' + esc(b.unidad) + ')</span><input class="entrada" type="number" min="0" step="any" inputmode="decimal" id="iCantPres" value="' + (b.cantPres || '') + '" placeholder="3000"></label></div>' +
-      '<div class="dos"><label class="campo"><span>Proveedor o sección</span><input class="entrada" id="iSec" list="secciones" value="' + esc(b.seccion) + '" placeholder="Congelados"></label>' +
-      '<label class="campo"><span>Marca habitual</span><input class="entrada" id="iMarca" value="' + esc(b.marca) + '" placeholder="(opcional)"></label></div>' +
+      '<div class="dos"><label class="campo"><span>Marca habitual</span><input class="entrada" id="iMarca" value="' + esc(b.marca) + '" placeholder="(opcional)"></label>' +
+      '<div class="campo"><span>Proveedor</span><p class="sub peq" style="margin:10px 0 0">' + (b.seccion ? 'Antes: «' + esc(b.seccion) + '». ' : '') + 'Se elegirá de la lista de proveedores.</p></div></div>' +
       '<div class="dos"><label class="campo"><span>Precio por presentación (€)</span><input class="entrada" type="number" min="0" step="0.01" inputmode="decimal" id="iPrecio" value="' + (b.precio || '') + '" placeholder="(opcional)"></label>' +
       '<div class="campo"><span>&nbsp;</span><p class="sub peq" style="margin:10px 0 0">' + (b.precioFecha ? 'Precio del ' + esc(fechaCorta(b.precioFecha)) + '.' : 'Se actualiza también al recibir un pedido.') + '</p></div></div>' +
-      '<datalist id="secciones">' + SECCIONES.map(function (s) { return '<option value="' + s + '">'; }).join('') + '</datalist>' +
       '<label class="check"><input type="checkbox" id="iCong" ' + (b.congelado ? 'checked' : '') + '> Congelado</label>' +
       (b.revEtiqueta ? '<p class="sub peq">Etiqueta revisada el ' + esc(b.revEtiqueta) + '.</p>' : '') + '</div>';
     html += '<h3>Toca los alérgenos que contiene</h3>' + selectorAl(sel, 'A.togAlIng') +
@@ -1826,7 +1911,6 @@
     $('#iCat').onchange = function () { b.categoria = this.value; };
     $('#iPres').oninput = function () { b.presentacion = this.value; };
     $('#iCantPres').oninput = function () { b.cantPres = parseFloat(String(this.value).replace(',', '.')) || 0; };
-    $('#iSec').oninput = function () { b.seccion = this.value; };
     $('#iMarca').oninput = function () { b.marca = this.value; };
     $('#iPrecio').oninput = function () { b.precio = parseFloat(String(this.value).replace(',', '.')) || 0; };
     $('#iCong').onchange = function () { b.congelado = this.checked; };
@@ -1896,6 +1980,7 @@
     { id: 'poco', txt: '◐ Poco', clase: 'poco' },
     { id: 'comprar', txt: '✖ Comprar', clase: 'comprar' }
   ];
+  function ordenCategoria(a, b) { var l = categorias(), x = l.indexOf(a), y = l.indexOf(b); if (x < 0) x = 999; if (y < 0) y = 999; return x !== y ? x - y : a.localeCompare(b, 'es'); }
   function seccionDe(i) { return (i && (i.seccion || i.categoria)) || 'Otros'; }
   function vCompra(eid) {
     var e = evento(eid);
@@ -1917,7 +2002,7 @@
       '<div><b>2</b> Ajusta la cantidad si hace falta y añade notas.</div><div><b>3</b> «Enviar pedido» manda solo lo marcado como Poco o Comprar.</div></div>';
     var porSec = {};
     ids.forEach(function (k) { var i = ingrediente(k); if (!i) return; porSec[seccionDe(i)] = (porSec[seccionDe(i)] || []).concat([k]); });
-    Object.keys(porSec).sort(function (a, b) { return a.localeCompare(b, 'es'); }).forEach(function (sec) {
+    Object.keys(porSec).sort(ordenCategoria).forEach(function (sec) {
       var g = porSec[sec].sort(function (a, b) { return ingrediente(a).nombre.localeCompare(ingrediente(b).nombre, 'es'); });
       html += '<div class="cat-cab">' + esc(sec) + '</div><div class="tarjeta fina">' + g.map(function (k) {
         var i = ingrediente(k), r = lineaCompra(eid, k), t = tot[k];
@@ -1967,7 +2052,7 @@
       '<div class="hc-s">' + cap(fechaLarga(e.entrada)) + (e.salida !== e.entrada ? ' → ' + fechaLarga(e.salida) : '') + ' · ' + e.personas + ' personas</div></div>' +
       '<div class="hc-fecha">Impresa el ' + esc(fechaCorta(hoyT())) + '</div></div>';
     var cab = '<tr><th class="hc-c">Pedido</th><th class="hc-c">Recibido</th><th>Producto</th><th>Cantidad</th><th class="hc-boli">Marca</th><th class="hc-boli">Precio</th><th class="hc-boli">Notas</th></tr>';
-    Object.keys(porSec).sort(function (a, b) { return a.localeCompare(b, 'es'); }).forEach(function (sec) {
+    Object.keys(porSec).sort(ordenCategoria).forEach(function (sec) {
       var g = porSec[sec].sort(function (a, b) { return a.i.nombre.localeCompare(b.i.nombre, 'es'); });
       html += '<div class="hc-dia">' + esc(sec) + '</div><table class="hc-tabla hc-compra"><thead>' + cab + '</thead><tbody>' + g.map(function (x) {
         var pres = enPresentacion(x.t.total, x.i), cant = x.r.ajuste || pres || cantidad(x.t.total, x.i.unidad);
@@ -1989,7 +2074,7 @@
       '<label class="campo"><span>Qué</span><input class="entrada" id="xTxt" value="' + esc(x ? x.texto : '') + '" placeholder="Fruta variada"></label>' +
       '<div class="dos"><label class="campo"><span>Cantidad</span><input class="entrada" id="xCant" value="' + esc(x ? x.cantidad : '') + '" placeholder="para 37 × 3 servicios"></label>' +
       '<label class="campo"><span>Sección</span><input class="entrada" id="xSec" list="secciones2" value="' + esc(x ? x.seccion : '') + '"></label></div>' +
-      '<datalist id="secciones2">' + SECCIONES.map(function (s) { return '<option value="' + s + '">'; }).join('') + '</datalist>' +
+      '<datalist id="secciones2">' + categorias().map(function (s) { return '<option value="' + s + '">'; }).join('') + '</datalist>' +
       '<label class="campo"><span>Tipo</span><select class="entrada" id="xOri"><option value="eleccion"' + (x && x.origen === 'eleccion' ? ' selected' : '') + '>A elección de cocina</option><option value="otros"' + (x && x.origen === 'otros' ? ' selected' : '') + '>Fuera de menú (desayunos, meriendas, despensa)</option></select></label>' +
       '<label class="campo"><span>Nota</span><input class="entrada" id="xNota" value="' + esc(x ? x.nota : '') + '"></label>' +
       '<p class="error-txt" id="xErr" hidden></p><div class="fila-btns">' + (x ? '<button class="btn peligro" id="xBorrar">Quitar</button>' : '') + '<button class="btn" id="xOk">Guardar</button></div>');
@@ -2018,7 +2103,7 @@
       var sec = x.seccion || 'Otros';
       porSec[sec] = (porSec[sec] || []).concat(['• ' + x.texto + (x.cantidad ? ': ' + x.cantidad : '') + (x.nota ? ' — ' + x.nota : '')]);
     });
-    Object.keys(porSec).sort(function (a, b) { return a.localeCompare(b, 'es'); }).forEach(function (sec) {
+    Object.keys(porSec).sort(ordenCategoria).forEach(function (sec) {
       t += '\n' + sec.toUpperCase() + '\n' + porSec[sec].join('\n') + '\n';
     });
     if (!Object.keys(porSec).length) t += '\n(Nada marcado para comprar)\n';
@@ -2265,7 +2350,8 @@
       if (esAdmin()) {
         html += '<h3>Administración</h3><div class="tarjeta fina">' +
           fila('/personas', 'Personas', 'Altas, papeles y claves') +
-          filaAcc('A.subirCatalogo()', 'Subir catálogo desde una copia JSON', 'Ingredientes, platos y menús de una copia de seguridad') + '</div>';
+          filaAcc('A.subirCatalogo()', 'Subir catálogo desde una copia JSON', 'Ingredientes, platos y menús de una copia de seguridad') +
+          fila('/categorias', 'Categorías de ingredientes', categorias().length + ' categorías · añadir, renombrar, ordenar y unificar con las secciones antiguas') + '</div>';
       }
     }
     html += '<h3>Ajustes</h3><div class="tarjeta fina">' +
@@ -2559,7 +2645,8 @@
     var hist = historialTurno(s.id);
     var html = '<div class="ficha-turno"><span class="sub">' + esc(det) + '</span>' +
       (hist.length ? '<span class="ultimo-paso">' + esc(textoPaso(hist[hist.length - 1])) + '</span>' : '');
-    if (x.et.estado === 'libre') html += '<button class="btn ancho" onclick="A.meLoQuedo(\'' + jsq(s.id) + '\')">Me lo quedo</button>';
+    var acc = '';
+    if (x.et.estado === 'libre') acc += '<button class="btn ancho" onclick="A.meLoQuedo(\'' + jsq(s.id) + '\')">Me lo quedo</button>';
     x.et.turnos.forEach(function (t) {
       var quien = x.et.turnos.length > 1 ? ' a ' + t.nombre : '';
       var btns = '';
@@ -2580,10 +2667,11 @@
       html += '</div>';
     } else {
       if (hecha) html += '<span class="ayuda-hecha"><span aria-hidden="true">✋</span> Ayuda: ' + esc(hecha.atendidaPor || '¿?') + ' (atendida)</span>';
-      if (puedoPedirAyuda(s.id)) html += '<button class="btn borde ancho" onclick="A.pedirAyuda(\'' + jsq(s.id) + '\')">Solicitar ayuda</button>';
+      if (puedoPedirAyuda(s.id)) acc += '<button class="btn borde ancho" onclick="A.pedirAyuda(\'' + jsq(s.id) + '\')">Solicitar ayuda</button>';
     }
-    if (mio) html += '<button class="btn borde ancho" onclick="A.soltarTurno(\'' + jsq(mio.id) + '\')">' + (x.et.turnos.length > 1 ? 'Retirarme' : 'Soltar este turno') + '</button>';
-    if (esGestoraTurnos()) html += '<button class="btn sec ancho" onclick="A.asignarTurno(\'' + jsq(s.id) + '\')">' + (x.et.estado === 'libre' ? 'Asignar a…' : 'Cambiar persona…') + '</button>';
+    if (mio) acc += '<button class="btn borde ancho" onclick="A.soltarTurno(\'' + jsq(mio.id) + '\')">' + (x.et.turnos.length > 1 ? 'Retirarme' : 'Soltar este turno') + '</button>';
+    if (esGestoraTurnos()) acc += '<button class="btn sec ancho" onclick="A.asignarTurno(\'' + jsq(s.id) + '\')">' + (x.et.estado === 'libre' ? 'Asignar a…' : 'Cambiar persona…') + '</button>';
+    if (acc) html += '<div class="acciones">' + acc + '</div>';
     if (hist.length > 1) {
       html += '<details class="hist-turno"><summary>Historial (' + hist.length + ')</summary><ul>' +
         hist.slice().reverse().map(function (p) { return '<li>' + esc(textoPaso(p)) + '</li>'; }).join('') + '</ul></details>';
@@ -3605,6 +3693,7 @@
     }
   };
   Object.keys(accionesTurnos).forEach(function (k) { window.A[k] = accionesTurnos[k]; });
+  Object.keys(accionesCategorias).forEach(function (k) { window.A[k] = accionesCategorias[k]; });
 
   // =====================================================================
   // ARRANQUE
