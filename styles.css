@@ -517,3 +517,15 @@ h4.dia-turnos { margin: 10px 4px 6px; font-size: 12px; text-transform: uppercase
   body.modo-hoja main { padding: 10mm 12mm !important; }
   body.modo-hoja .hoja-cocina { padding: 0; border-radius: 0; font-size: 11pt; }
 }
+/* ---------- 0.5.6: botón ↻ girando, Platos en árbol, compra imprimible ---------- */
+@keyframes giro { to { transform: rotate(360deg); } }
+#btnRecargar.girando svg { animation: giro .8s linear infinite; }
+#btnRecargar.girando { opacity: .85; }
+.nodo.hoja-plato { min-height: 44px; }
+.nodo.hoja-plato .nodo-tit b { font-weight: 600; font-size: 14px; }
+.hc-compra th { text-align: left; font-size: 11px; color: #555; border-bottom: 1px solid #999; padding: 3px 4px; }
+.hc-compra td { height: 26px; }
+.hc-c { width: 52px; text-align: center; font-size: 16px; }
+.hc-boli { width: 16%; border-left: 1px dotted #bbb; }
+.hc-nota { font-size: 11px; color: #666; }
+.hc-firma { margin-top: 18px; font-size: 12px; color: #333; }
