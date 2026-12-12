@@ -183,6 +183,11 @@
       return ia === ib ? (a < b ? -1 : 1) : ia - ib;
     });
   }
+  function trazasPlato(p) {
+    var set = {}, al = alergenosPlato(p);
+    (p.ingredientes || []).forEach(function (x) { var i = ingrediente(x.ing); if (i) (i.trazas || []).forEach(function (a) { if (al.indexOf(a) < 0) set[a] = 1; }); });
+    return ordenAl(Object.keys(set));
+  }
   function alergenosPlato(p) {
     var set = {};
     (p.ingredientes || []).forEach(function (x) {
@@ -970,13 +975,125 @@
     html += '<div class="hitos">' + l.map(function (h) {
       var cl = h.ok ? 'ok' : h.bloq ? 'bloq' : h.vencido ? 'vencido' : 'pend';
       var est = h.ok ? '✓ Hecho' : h.bloq ? 'Previsión' : h.vencido ? 'Vencido' : 'Pendiente';
-      return '<div class="hito ' + cl + '" title="' + esc(h.ok ? '' : h.falta) + '"><b>' + h.n + '</b><span>' + cap(fechaCorta(h.f)) + '</span><span class="est">' + est + '</span></div>';
+      var toca = !h.bloq && h.id !== 'cierre', ab = toca && estado.hitoAbierto && estado.hitoAbierto.ev === e.id && estado.hitoAbierto.h === h.id;
+      var dentro = '<b>' + h.n + (toca ? ' <span class="flecha-hito" aria-hidden="true">' + (h.id === 'pedidos' ? '›' : ab ? '▾' : '▸') + '</span>' : '') + '</b><span>' + cap(fechaCorta(h.f)) + '</span><span class="est">' + est + '</span>';
+      return toca ? '<button type="button" class="hito toca ' + cl + (ab ? ' abierto' : '') + '" aria-expanded="' + !!ab + '" title="' + esc(h.ok ? '' : h.falta) + '" onclick="A.hito(\'' + jsq(e.id) + '\',\'' + h.id + '\')">' + dentro + '</button>'
+        : '<div class="hito ' + cl + '" title="' + esc(h.ok ? '' : h.falta) + '">' + dentro + '</div>';
     }).join('') + '</div>';
+    var hab = estado.hitoAbierto && estado.hitoAbierto.ev === e.id ? estado.hitoAbierto.h : '';
+    if (hab === 'turnos') html += panelHitoTurnos(e);
+    if (hab === 'menu') html += panelHitoMenu(e);
     var faltas = l.filter(function (h) { return !h.ok && !h.bloq && h.id !== 'cierre' && h.falta; });
     if (faltas.length) html += '<p class="sub peq" style="margin:4px 2px 0">Falta: ' + esc(faltas.map(function (h) { return h.n + ', ' + h.falta; }).join(' · ')) + '</p>';
     if (l[0].bloq) html += '<p class="sub peq" style="margin:4px 2px 0">Reserva provisional: los plazos no vencen hasta que se confirme.</p>';
     return html;
   }
+  // 0.5.10: los plazos se tocan y se resuelven desde la ficha del evento
+  function panelHitoTurnos(e) {
+    var servs = serviciosDe(e.id).filter(function (s) { return s.turno === 'comida' || s.turno === 'cena'; });
+    var html = '<div class="panel-hito">';
+    if (!eventoConTurnos(e)) return html + '<p class="sub" style="margin:4px 0">Los turnos se abren cuando el evento esté confirmado.</p></div>';
+    if (!servs.length) return html + '<p class="sub" style="margin:4px 0">Este evento no tiene comidas ni cenas.</p></div>';
+    var yo = yoTurnos(), abS = estado.hitoServ, dia = '';
+    servs.forEach(function (s) {
+      if (s.fecha !== dia) { dia = s.fecha; html += '<div class="dia-hito">' + esc(cap(fechaLarga(s.fecha))) + '</div>'; }
+      var x = { s: s, et: estadoTurno(s.id), ay: ayudaDe(s.id) }, tt = textoTurno(s.id), abierto = abS === s.id;
+      html += '<div class="hoja-serv' + (abierto ? ' abierto' : '') + '"><button class="nodo n2 serv ' + s.turno + (abierto ? ' abierto' : '') + '" aria-expanded="' + abierto + '" onclick="A.hitoServ(\'' + jsq(s.id) + '\')">' +
+        '<span class="flecha" aria-hidden="true">›</span><span class="nodo-tit"><b>' + esc(turnoN(s.turno)) + '</b>' + (x.ay ? ETQ_AYUDA : '') + '</span>' +
+        '<span class="etq-turno ' + tt.clase + '">' + esc(tt.txt) + '</span></button>' + (abierto ? fichaTurno(x, yo) : '') + '</div>';
+    });
+    return html + '</div>';
+  }
+  function panelHitoMenu(e) {
+    var sin = serviciosDe(e.id).filter(function (s) { return (s.turno === 'comida' || s.turno === 'cena') && servicioVacio(s); });
+    var html = '<div class="panel-hito">';
+    if (!sin.length) return html + '<p class="sub" style="margin:4px 0">✓ Todas las comidas y cenas tienen menú.</p></div>';
+    return html + sin.map(function (s) {
+      return '<div class="fila"><span class="izq"><b>' + esc(turnoN(s.turno)) + '</b> · ' + esc(fechaLarga(s.fecha)) + '</span>' +
+        '<button class="btn mini" onclick="A.ir(\'/servicio/' + jsq(s.id) + '\')">Poner el menú</button></div>';
+    }).join('') + '</div>';
+  }
+
+  function buscador(inpId, resId, fuente, elegir, crear) {
+    var inp = $('#' + inpId), res = $('#' + resId); if (!inp || !res) return;
+    function pinta() {
+      var t = inp.value.trim(), q = norm(t);
+      if (!q) { res.innerHTML = ''; return; }
+      var l = fuente().filter(function (x) { return norm(x.nombre).indexOf(q) >= 0; }).sort(function (a, b) {
+        var ia = norm(a.nombre).indexOf(q) === 0 ? 0 : 1, ib = norm(b.nombre).indexOf(q) === 0 ? 0 : 1;
+        return (a.orden || 0) - (b.orden || 0) || ia - ib || a.nombre.localeCompare(b.nombre, 'es');
+      }).slice(0, 8);
+      var h = l.map(function (x) {
+        return '<button type="button" class="res-bus" data-id="' + esc(x.id) + '"><span class="izq">' + esc(x.nombre) + (x.sub ? ' <span class="sub peq">' + esc(x.sub) + '</span>' : '') + '</span>' + (x.iconos || '') + '</button>';
+      }).join('');
+      if (!l.length) h = '<p class="sub peq" style="margin:6px 2px">Ninguno con «' + esc(t) + '».</p>';
+      if (crear && !l.some(function (x) { return norm(x.nombre) === q; })) h += '<button type="button" class="enlace" data-crear="1">+ Crear «' + esc(t) + '»</button>';
+      res.innerHTML = h;
+      Array.prototype.forEach.call(res.querySelectorAll('[data-id]'), function (b) { b.onclick = function () { elegir(b.getAttribute('data-id')); }; });
+      var c = res.querySelector('[data-crear]'); if (c) c.onclick = function () { crear(inp.value.trim()); };
+    }
+    inp.oninput = pinta; pinta();
+  }
+
+  // 0.5.10: proponer alérgenos al dar de alta un producto
+  var AL_NATURAL = [
+    ['gluten', /(^| )(trigo|harina|pan|panes|pan rallado|pasta|macarrones?|espaguetis?|fideos?|tallarines|lasana|canelones|cebada|centeno|avena|espelta|cuscus|semola|galletas?|bizcochos?|rebozad[oa]s?|empanad[oa]s?|picatostes|croutons?|seitan)( |$)/, /(maiz|arroz|garbanzo|sin gluten)/],
+    ['crustaceos', /(^| )(gambas?|langostinos?|cigalas?|cangrejos?|bogavantes?|langostas?|carabineros?|necoras?|centollos?|quisquillas?|camarones?|krill)( |$)/],
+    ['huevo', /(^| )(huevos?|clara|claras|yema|yemas|mayonesa|alioli|tortilla|merengue)( |$)/],
+    ['pescado', /(^| )(pescados?|merluza|bacalao|atun|bonito|salmon|sardinas?|boquerones?|anchoas?|dorada|lubina|rape|gallo|lenguado|caballa|emperador|pez espada|rodaballo|abadejo|panga|trucha|perca|palometa|jurel|surimi)( |$)/],
+    ['cacahuete', /(^| )(cacahuetes?|mani|manises)( |$)/],
+    ['soja', /(^| )(soja|tofu|edamame|tempeh|miso)( |$)/],
+    ['lacteos', /(^| )(leche|lacteos?|queso|quesos|yogur|yogures|nata|mantequilla|requeson|cuajada|bechamel|flan|natillas|kefir|arroz con leche)( |$)/, /(leche de (coco|almendra|avena|arroz|soja)|sin lactosa)/],
+    ['frutos_cascara', /(^| )(almendras?|nuez|nueces|avellanas?|anacardos?|pistachos?|pinones?|macadamias?|pecanas?|frutos secos)( |$)/],
+    ['apio', /(^| )(apio)( |$)/],
+    ['mostaza', /(^| )(mostaza)( |$)/],
+    ['sesamo', /(^| )(sesamo|tahin|tahini)( |$)/],
+    ['sulfitos', /(^| )(vino|vinos|vinagre|sidra)( |$)/],
+    ['altramuces', /(^| )(altramuz|altramuces)( |$)/],
+    ['moluscos', /(^| )(mejillon|mejillones|almejas?|calamar|calamares|sepias?|pulpo|chipirones?|berberechos?|navajas?|ostras?|vieiras?|caracoles?|chocos?|puntillitas?|zamburinas?)( |$)/]
+  ];
+  function alergenosPorNombre(n) {
+    var t = norm(n), r = [];
+    AL_NATURAL.forEach(function (x) { if (x[1].test(t) && !(x[2] && x[2].test(t)) && r.indexOf(x[0]) < 0) r.push(x[0]); });
+    if (/leche de soja/.test(t) && r.indexOf('soja') < 0) r.push('soja');
+    if (/leche de almendra/.test(t) && r.indexOf('frutos_cascara') < 0) r.push('frutos_cascara');
+    return ordenAl(r);
+  }
+  var OFF_AL = { 'en:gluten': 'gluten', 'en:crustaceans': 'crustaceos', 'en:eggs': 'huevo', 'en:fish': 'pescado', 'en:peanuts': 'cacahuete', 'en:soybeans': 'soja',
+    'en:milk': 'lacteos', 'en:nuts': 'frutos_cascara', 'en:celery': 'apio', 'en:mustard': 'mostaza', 'en:sesame-seeds': 'sesamo',
+    'en:sulphur-dioxide-and-sulphites': 'sulfitos', 'en:lupin': 'altramuces', 'en:molluscs': 'moluscos' };
+  function alDeOFF(tags) {
+    var r = []; (tags || []).forEach(function (t) { var a = OFF_AL[t]; if (a && r.indexOf(a) < 0) r.push(a); }); return ordenAl(r);
+  }
+  function buscarOFF(texto) {
+    var u = 'https://search.openfoodfacts.org/search?page_size=10&langs=es' +
+      '&fields=code,product_name,product_name_es,brands,allergens,traces,image_small_url&q=' + encodeURIComponent(texto);
+    var limpia = function (m) { return (Array.isArray(m) ? m : [m || '']).map(function (x) { return String(x).replace(/^[a-z]{2}:/, ''); }).filter(Boolean).join(', '); };
+    return fetch(u, { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('OFF ' + r.status); return r.json(); }).then(function (j) {
+      return (j.hits || []).map(function (p) {
+        var al = alDeOFF(p.allergens), tr = alDeOFF(p.traces).filter(function (a) { return al.indexOf(a) < 0; });
+        return { codigo: p.code || '', nombre: p.product_name_es || p.product_name || '', marca: limpia(p.brands), img: p.image_small_url || '', al: al, tr: tr,
+          sinDato: !Array.isArray(p.allergens) };
+      }).filter(function (p) { return p.nombre; }).slice(0, 8);
+    });
+  }
+  function htmlProponerAl(s, i) {
+    var h = '<div class="tarjeta fina prop-al"><span class="sub peq">¿No sabes cuáles? <b>Natural</b> (fruta, verdura, carne, pescado…): por el nombre. <b>Elaborado o comercial</b>: búscalo por nombre y marca.</span>' +
+      '<div class="acciones"><button type="button" class="btn mini sec" onclick="A.alNatural()">Por el nombre</button><button type="button" class="btn mini borde" onclick="A.alOFF()">Buscar nombre y marca</button></div>';
+    var p = s.prop;
+    if (p) {
+      h += '<div class="propuesta"><b>' + (p.origen === 'off' ? 'Open Food Facts: ' : 'Por el nombre: ') + esc(p.titulo) + '</b><br>';
+      if (p.al.length) h += 'Contiene: ' + iconosDe(p.al, 'p') + ' <span class="sub">' + esc(nombresAl(p.al)) + '</span>';
+      else h += p.origen === 'off' ? (p.sinDato ? 'Este producto no tiene datos de alérgenos: míralos en la etiqueta.' : 'No declara alérgenos.') : 'No reconozco alérgenos en el nombre. Si es un producto natural sin elaborar, lo normal es que no tenga; si es comercial, búscalo por nombre y marca.';
+      if (p.tr && p.tr.length) h += '<br>Puede contener trazas de: <span class="sub">' + esc(nombresAl(p.tr)) + '</span>';
+      h += '<div class="acciones">' + (p.al.length || (window.CONFIG.TRAZAS && p.tr && p.tr.length) ? '<button type="button" class="btn mini ok" onclick="A.alAplicar()">Marcar estos</button>' : '') +
+        '<button type="button" class="btn mini borde" onclick="A.alDescartar()">Descartar</button></div>' +
+        '<span class="sub peq">Es una ayuda: comprueba la etiqueta. Al guardar, quedará «Revisa la etiqueta» hasta que pulses «Etiqueta revisada».</span></div>';
+    } else if (s.fuente) h += '<p class="sub peq" style="margin:6px 0 0">Propuesta aplicada (' + esc(s.fuente) + '). Guarda para conservarla.</p>';
+    else if (i && i.alFuente) h += '<p class="sub peq" style="margin:6px 0 0">Alérgenos propuestos: ' + esc(i.alFuente) + '.</p>';
+    return h + '</div>';
+  }
+
   function vencidosTodos() {
     var hoy = hoyT(), r = [];
     Datos.lista('eventos').forEach(function (e) {
@@ -1301,7 +1418,12 @@
     com.forEach(function (c) {
       var choca = platosServicio(s).filter(function (x) { var p = plato(x.id); return p && alergenosPlato(p).some(function (a) { return (c.alergias || []).indexOf(a) >= 0; }); });
       html += '<div class="fila"><span class="izq"><b>' + esc(c.cod) + '</b> · ' + esc(textoAlComensal(c)) +
-        (choca.length ? '<br><span class="sub peq" style="color:var(--error)">No puede comer: ' + esc(choca.map(function (x) { return nombrePlato(x.id); }).join(', ')) + '</span>' : '') + '</span>' + iconosDe(c.alergias, 'p') + '</div>';
+        (choca.length ? '<br><span class="sub peq" style="color:var(--error)">No puede comer: ' + esc(choca.map(function (x) { return nombrePlato(x.id); }).join(', ')) + '</span>' : '') +
+        (function () {
+          if (!window.CONFIG.TRAZAS) return '';
+          var tz = platosServicio(s).filter(function (x) { var p = plato(x.id); return p && choca.indexOf(x) < 0 && trazasPlato(p).some(function (a) { return (c.alergias || []).indexOf(a) >= 0; }); });
+          return tz.length ? '<br><span class="sub peq" style="color:#8A5A00">Ojo, puede tener trazas: ' + esc(tz.map(function (x) { return nombrePlato(x.id); }).join(', ')) + '</span>' : '';
+        })() + '</span>' + iconosDe(c.alergias, 'p') + '</div>';
     });
     if ((s.especiales || []).length) {
       html += '<div class="sub" style="margin-top:10px;font-weight:600">Raciones especiales en este servicio</div>';
@@ -1667,6 +1789,8 @@
     if (p.estado === 'corregir' && p.comentario) html += '<div class="avisos" style="margin:10px 0 0;background:var(--error-suave);color:var(--error)"><b>Corrección pedida:</b> ' + esc(p.comentario) + '</div>';
     html += '<h3>Alérgenos (automáticos)</h3>' + (als.length ? '<div class="leyenda" style="font-size:14px;color:var(--texto)">' + als.map(function (a) { return '<span>' + AL.icono(a, 'g') + esc(AL.info(a).nombre) + '</span>'; }).join('') + '</div>' :
       '<div><span class="sin-al">✓</span> Sin alérgenos</div>') + '</div>';
+    var trz = window.CONFIG.TRAZAS ? trazasPlato(p) : [];
+    if (trz.length) html += '<p class="sub" style="margin:6px 2px">Puede contener trazas de: ' + esc(nombresAl(trz)) + '</p>';
     var revisar = p.ingredientes.map(function (x) { return ingrediente(x.ing); }).filter(function (i) { return i && i.revisar; });
     if (revisar.length) html += '<div class="avisos">⚠︎ Revisa la etiqueta de: ' + esc(revisar.map(function (i) { return i.nombre; }).join(', ')) + '. Los alérgenos de un producto comercial salen de su etiqueta.</div>';
     html += '<h3>Ingredientes · por persona</h3><div class="tarjeta fina">' + (p.ingredientes.length ? p.ingredientes.map(function (x) {
@@ -1707,7 +1831,7 @@
         '<input class="entrada" type="number" step="any" min="0" inputmode="decimal" style="width:90px;min-height:38px;padding:6px 8px;text-align:right" value="' + x.cant + '" onchange="A.cantIng(' + k + ', this.value)"><span class="sub" style="width:30px">' + (i ? i.unidad : '') + '</span>' +
         '<button class="quitar" aria-label="Quitar" onclick="A.quitarIng(' + k + ')">' + SVG.x + '</button></div>';
     });
-    html += '<div style="display:flex;gap:8px;margin-top:8px"><select class="entrada" id="pIngSel" style="flex:1">' + opsIng + '</select></div>' +
+    html += '<input class="entrada" id="pIngBus" placeholder="Buscar ingrediente para añadir…" autocomplete="off" style="margin-top:8px"><div id="pIngRes" class="lista-bus"></div>' +
       '<button class="enlace" onclick="A.ingRapido()">¿No está? Crear ingrediente</button>' +
       '<p class="sub peq">Si usáis un producto comercial (merluza empanada congelada, preparado de paella…), ponedlo como un solo ingrediente con los alérgenos de su etiqueta.</p></div>';
     var als = alergenosPlato(b);
@@ -1722,14 +1846,15 @@
     $('#pFam').onchange = function () { b.familia = this.value; };
     $('#pNotas').oninput = function () { b.notas = this.value; };
     $('#pMargen').oninput = function () { var v = this.value.trim(); b.margen = v === '' ? null : Math.max(0, Math.min(100, parseInt(v, 10) || 0)); };
-    $('#pIngSel').onchange = function () {
-      var v = this.value; if (!v) return;
-      if (b.ingredientes.some(function (x) { return x.ing === v; })) { toast('Ese ingrediente ya está'); this.value = ''; return; }
-      var i = ingrediente(v);
+    buscador('pIngBus', 'pIngRes', function () {
+      return ingsVivos.filter(function (i) { return !b.ingredientes.some(function (x) { return x.ing === i.id; }); })
+        .map(function (i) { return { id: i.id, nombre: i.nombre, sub: i.unidad + (i.categoria ? ' · ' + i.categoria : ''), iconos: i.alergenos.length ? iconosDe(i.alergenos, 'p') : '' }; });
+    }, function (v) {
+      var i = ingrediente(v); if (!i) return;
       b.ingredientes = b.ingredientes.concat([{ ing: v, cant: i.unidad === 'ud.' ? 1 : 100 }]);
       vPlatoForm(id);
       var ult = $$('#vista input[type=number]'); ult = ult[ult.length - 2]; if (ult) { ult.focus(); ult.select(); }
-    };
+    }, function (t) { ingRapido(t); });
   }
   function guardarPlato() {
     var b = borradorPlato;
@@ -1756,11 +1881,12 @@
     borradorPlato = null;
     ir('/plato/' + p.id);
   }
-  function ingRapido() {
+  function ingRapido(nom) {
     modal('Nuevo ingrediente', '<label class="campo"><span>Nombre</span><input class="entrada" id="qNom"></label>' +
       '<label class="campo"><span>Unidad</span><select class="entrada" id="qUni">' + UNIDADES.map(function (u) { return '<option>' + u + '</option>'; }).join('') + '</select></label>' +
       '<label class="campo"><span>Categoría</span><select class="entrada" id="qCat">' + categorias().map(function (c) { return '<option>' + c + '</option>'; }).join('') + '</select></label>' +
       '<p class="sub peq">Sus alérgenos se marcan después en Compras → Ingredientes. Quedará marcado «revisar etiqueta» hasta que lo hagas.</p><p class="error-txt" id="qErr" hidden></p><button class="btn ancho" id="qOk">Crear y añadir</button>');
+    if (typeof nom === 'string' && nom) $('#qNom').value = cap(nom);
     $('#qOk').onclick = function () {
       var n = $('#qNom').value.trim();
       if (!n) { var x = $('#qErr'); x.textContent = 'Escribe el nombre.'; x.hidden = false; return; }
@@ -1896,7 +2022,10 @@
       if (!i) { b.unidad = 'g'; b.categoria = categorias().indexOf('Despensa') >= 0 ? 'Despensa' : categorias()[0]; b.cantPres = 0; b.congelado = false; }
       sel = i ? i.alergenos.slice() : [];
     }
-    A._ing = { id: id, b: b, sel: sel, repintar: function () { vIngredienteForm(id); } };
+    var prevIng = A._ing && A._ing.id === id ? A._ing : null;
+    A._ing = { id: id, b: b, sel: sel, repintar: function () { vIngredienteForm(id); },
+      tr: prevIng && prevIng.tr ? prevIng.tr : (i && i.trazas ? i.trazas.slice() : []),
+      fuente: prevIng ? prevIng.fuente : '', off: prevIng ? prevIng.off : '', prop: prevIng ? prevIng.prop : null };
     var usos = i ? usosIngrediente(i.id) : 0;
     var html = '';
     if (i && i.revisar) html += '<div class="avisos">⚠︎ Revisa los alérgenos en la etiqueta del producto y pulsa «Etiqueta revisada».<br><button class="btn mini ok" style="margin-top:6px" onclick="A.etiquetaRevisada(\'' + jsq(i.id) + '\')">Etiqueta revisada</button></div>';
@@ -1914,8 +2043,9 @@
       '<div class="campo"><span>&nbsp;</span><p class="sub peq" style="margin:10px 0 0">' + (b.precioFecha ? 'Precio del ' + esc(fechaCorta(b.precioFecha)) + '.' : 'Se actualiza también al recibir un pedido.') + '</p></div></div>' +
       '<label class="check"><input type="checkbox" id="iCong" ' + (b.congelado ? 'checked' : '') + '> Congelado</label>' +
       (b.revEtiqueta ? '<p class="sub peq">Etiqueta revisada el ' + esc(b.revEtiqueta) + '.</p>' : '') + '</div>';
-    html += '<h3>Toca los alérgenos que contiene</h3>' + selectorAl(sel, 'A.togAlIng') +
+    html += '<h3>Toca los alérgenos que contiene</h3>' + htmlProponerAl(A._ing, i) + selectorAl(sel, 'A.togAlIng') +
       '<button class="enlace" onclick="A.nuevoPropio(\'ing\')">+ Otro que no está en la lista (miel, girasol, kiwi…)</button>';
+    if (window.CONFIG.TRAZAS) html += '<h3>Puede contener trazas de</h3><p class="sub peq" style="margin:0 2px 6px">Lo que la etiqueta dice como «puede contener». No sale en el cartel; sí en los avisos de alergias.</p>' + selectorAl(A._ing.tr, 'A.togTrIng');
     if (usos) html += '<p class="sub peq">Se usa en ' + plural(usos, 'plato', 'platos') + '. Si cambias sus alérgenos, esos platos vuelven a revisión.</p>';
     html += '<p class="error-txt" id="iErr" hidden></p><div class="fila-btns">' + (i && !usos ? '<button class="btn peligro" onclick="A.borrarIng(\'' + jsq(i.id) + '\')">Eliminar</button>' : '') +
       '<button class="btn" onclick="A.guardarIng()">Guardar</button></div>';
@@ -1937,10 +2067,12 @@
       congelado: !!b.congelado, seccion: (b.seccion || '').trim(), marca: (b.marca || '').trim(),
       precio: Math.round((b.precio || 0) * 100) / 100
     };
+    if (s.fuente) { datos.alFuente = s.fuente; if (s.off) datos.offCodigo = s.off; }
+    if (window.CONFIG.TRAZAS) datos.trazas = ordenAl(s.tr || []);
     var previo = s.id === 'nuevo' ? null : Datos.uno('ingredientes', s.id);
     datos.precioFecha = datos.precio > 0 ? ((previo && previo.precio === datos.precio && previo.precioFecha) || hoyT()) : '';
     if (s.id === 'nuevo') {
-      var n = { alergenos: ordenAl(s.sel), revEtiqueta: '', revisar: false };
+      var n = { alergenos: ordenAl(s.sel), revEtiqueta: '', revisar: !!s.fuente };
       for (var k in datos) n[k] = datos[k];
       Datos.poner('ingredientes', n);
       toast('Ingrediente creado');
@@ -1949,6 +2081,7 @@
       var cambia = JSON.stringify(ordenAl(i.alergenos)) !== JSON.stringify(ordenAl(s.sel));
       for (var k2 in datos) i[k2] = datos[k2];
       i.alergenos = ordenAl(s.sel);
+      if (s.fuente) i.revisar = true;
       Datos.poner('ingredientes', i);
       if (cambia) {
         var nn = 0;
@@ -2717,6 +2850,16 @@
       else { ab.serv = ab.serv === k ? null : k; }
       var y = window.scrollY; render(); window.scrollTo(0, y);
     },
+    hito: function (eid, h) {
+      if (h === 'pedidos') { ir('/compras/' + eid); return; }
+      var ya = estado.hitoAbierto && estado.hitoAbierto.ev === eid && estado.hitoAbierto.h === h;
+      estado.hitoAbierto = ya ? null : { ev: eid, h: h }; estado.hitoServ = null;
+      var y = window.scrollY; render(); window.scrollTo(0, y);
+    },
+    hitoServ: function (sid) {
+      estado.hitoServ = estado.hitoServ === sid ? null : sid;
+      var y = window.scrollY; render(); window.scrollTo(0, y);
+    },
     verTurno: function (sid) {
       var s = servicio(sid); if (!s) return;
       estado.abrirTurno = { n1: 'e:' + s.evento, n2: 'e:' + s.evento + '|' + s.fecha, serv: sid };
@@ -3197,16 +3340,21 @@
         var p = plato(pid);
         return '<div class="fila"><span class="izq">' + esc(p ? p.nombre : '¿?') + ' ' + (p ? iconosPlato(p, 'p') : '') + '</span><button class="btn mini borde" onclick="A.menuQuitar(\'' + c.id + '\',' + n + ')">Quitar</button></div>';
       }).join('') +
-        '<select class="entrada" style="margin-top:6px" onchange="A.menuAnadir(\'' + c.id + '\',this.value)"><option value="">+ Añadir ' + c.nombre.toLowerCase() + '…</option>' +
-        [c.id].concat(['primero', 'segundo', 'postre', 'otro'].filter(function (t) { return t !== c.id; })).map(function (t) {
-          var g = aprob.filter(function (p) { return (p.tipo || 'otro') === t && lista.indexOf(p.id) < 0; });
-          return g.length ? '<optgroup label="' + esc(tipoN(t) + 's') + (t === c.id ? '' : ' (otro tipo)') + '">' + g.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.nombre) + '</option>'; }).join('') + '</optgroup>' : '';
-        }).join('') + '</select></div>';
+        '<input class="entrada" id="mBus-' + c.id + '" placeholder="Buscar ' + c.nombre.toLowerCase() + ' para añadir…" autocomplete="off" style="margin-top:6px"><div id="mRes-' + c.id + '" class="lista-bus"></div></div>';
     });
     html += '<p class="error-txt" id="mErr" hidden></p><div class="fila-btns"><button class="btn borde" onclick="A.cancelarMenu()">Cancelar</button><button class="btn" onclick="A.guardarMenuForm()">Guardar</button></div>';
     pintar(html);
     $('#mNom').oninput = function () { b.nombre = this.value; };
     $('#mMod').onchange = function () { b.modalidad = this.value; };
+    CURSOS.forEach(function (c) {
+      buscador('mBus-' + c.id, 'mRes-' + c.id, function () {
+        var lista = b.platos[c.id] || [];
+        return aprob.filter(function (p) { return lista.indexOf(p.id) < 0; }).map(function (p) {
+          var mismo = (p.tipo || 'otro') === c.id;
+          return { id: p.id, nombre: p.nombre, orden: mismo ? 0 : 1, sub: mismo ? '' : tipoN(p.tipo || 'otro'), iconos: iconosPlato(p, 'p') };
+        });
+      }, function (pid) { A.menuAnadir(c.id, pid); });
+    });
   }
   var borradorMenu = null;
   var accionesMenus = {
@@ -3513,6 +3661,52 @@
     nuevoServicio: nuevoServicio, editarComensal: editarComensal, tocarPlato: tocarPlato,
     togAlCom: function (a, btn) { togSel(A._com.sel, a, btn); },
     togAlIng: function (a, btn) { togSel(A._ing.sel, a, btn); },
+    togTrIng: function (a, btn) { togSel(A._ing.tr, a, btn); },
+    alNatural: function () {
+      var s = A._ing, n = (s.b.nombre || '').trim();
+      if (!n) { toast('Escribe primero el nombre'); return; }
+      var al = alergenosPorNombre(n);
+      s.prop = { origen: 'nombre', titulo: n, al: al, tr: [] };
+      var y = window.scrollY; s.repintar(); window.scrollTo(0, y);
+    },
+    alOFF: function () {
+      var s = A._ing;
+      modal('Buscar en Open Food Facts', '<p class="sub peq">Base de datos abierta con las etiquetas de muchos productos de supermercado. Sirve de ayuda: manda siempre la etiqueta del envase.</p>' +
+        '<label class="campo"><span>Nombre del producto</span><input class="entrada" id="offNom" value="' + esc(s.b.nombre || '') + '"></label>' +
+        '<label class="campo"><span>Marca</span><input class="entrada" id="offMarca" value="' + esc(s.b.marca || '') + '" placeholder="(recomendable)"></label>' +
+        '<button class="btn ancho" id="offOk">Buscar</button><div id="offRes" style="margin-top:10px"></div>');
+      $('#offOk').onclick = function () {
+        var t = ($('#offNom').value + ' ' + $('#offMarca').value).trim();
+        if (!t) return;
+        var r = $('#offRes'); r.innerHTML = '<p class="sub">Buscando…</p>';
+        buscarOFF(t).then(function (l) {
+          if (!l.length) { r.innerHTML = '<p class="sub">No aparece. Prueba con menos palabras o márcalos a mano con la etiqueta.</p>'; return; }
+          A._offLista = l;
+          r.innerHTML = l.map(function (p, k) {
+            return '<button type="button" class="res-bus off" onclick="A.alOFFElegir(' + k + ')">' + (p.img ? '<img src="' + esc(p.img) + '" alt="" loading="lazy">' : '') +
+              '<span class="izq"><b>' + esc(p.nombre || '(sin nombre)') + '</b>' + (p.marca ? ' <span class="sub peq">' + esc(p.marca) + '</span>' : '') +
+              '<br><span class="sub peq">' + (p.al.length ? esc(nombresAl(p.al)) : (p.sinDato ? 'sin datos de alérgenos' : 'sin alérgenos')) + '</span></span></button>';
+          }).join('');
+        }).catch(function () { r.innerHTML = '<p class="sub">No se ha podido consultar (sin conexión o el servicio no responde). Márcalos a mano con la etiqueta.</p>'; });
+      };
+    },
+    alOFFElegir: function (k) {
+      var p = (A._offLista || [])[k], s = A._ing; if (!p || !s) return;
+      s.prop = { origen: 'off', titulo: p.nombre + (p.marca ? ' · ' + p.marca : ''), al: p.al, tr: p.tr, codigo: p.codigo, marca: p.marca, sinDato: p.sinDato };
+      cerrar(); var y = window.scrollY; s.repintar(); window.scrollTo(0, y);
+    },
+    alAplicar: function () {
+      var s = A._ing, p = s && s.prop; if (!p) return;
+      p.al.forEach(function (a) { if (s.sel.indexOf(a) < 0) s.sel.push(a); });
+      if (window.CONFIG.TRAZAS) p.tr.forEach(function (a) { if (s.tr.indexOf(a) < 0 && s.sel.indexOf(a) < 0) s.tr.push(a); });
+      if (p.origen === 'off' && p.marca && !(s.b.marca || '').trim()) s.b.marca = p.marca.split(',')[0].trim();
+      s.fuente = (p.origen === 'off' ? 'Open Food Facts: ' + p.titulo : 'Por el nombre') + ' · ' + hoyT();
+      s.off = p.codigo || '';
+      s.prop = null;
+      var y = window.scrollY; s.repintar(); window.scrollTo(0, y);
+      toast('Marcados. Revisa la etiqueta y guarda.');
+    },
+    alDescartar: function () { var s = A._ing; if (!s) return; s.prop = null; var y = window.scrollY; s.repintar(); window.scrollTo(0, y); },
     togAlGes: function (a, btn) { togSel(A._gesAl.sel, a, btn); },
     nuevoPropio: nuevoPropio,
     modalidad: function (sid, m) { var s = servicio(sid); s.modalidad = s.modalidad === m ? '' : m; Datos.poner('servicios', s); render(); },
