@@ -551,9 +551,9 @@
     if (r !== 'gestor-demo') borradorGestor = null;
     try {
       switch (r) {
-        case 'panel': marcarMenu('panel'); vPanel(); break;
+        case 'panel': marcarMenu('panel'); if (estado.rutaAnt !== 'panel') estado.arbolPanel = {}; vPanel(); break;
         case 'eventos': marcarMenu('eventos'); vEventos(); break;
-        case 'turnos': marcarMenu('turnos'); if (estado.rutaAnt !== 'turnos') estado.arbolTurnos = {}; vTurnos(); break;
+        case 'turnos': marcarMenu('turnos'); if (estado.rutaAnt !== 'turnos') { estado.arbolTurnos = estado.abrirTurno || {}; estado.abrirTurno = null; } vTurnos(); break;
         case 'pasados': marcarMenu('eventos'); vPasados(); break;
         case 'evento': marcarMenu('eventos'); vEvento(a); break;
         case 'servicio': marcarMenu('eventos'); vServicio(a); break;
@@ -602,7 +602,7 @@
         return;
       }
       var vac = serviciosDe(e.id).filter(servicioVacio).length;
-      if (vac && difDias(hoy, e.entrada) <= 14) items = items.concat([{ txt: e.grupo + ': ' + plural(vac, 'servicio sin menú', 'servicios sin menú'), acc: "A.ir('/evento/" + jsq(e.id) + "')" }]);
+      if (vac && difDias(hoy, e.entrada) <= 14) items = items.concat([{ txt: e.grupo + ': ' + plural(vac, 'servicio sin menú', 'servicios sin menú'), acc: "A.ir('/evento/" + jsq(e.id) + "')", tipo: 'sinMenu' }]);
       var fuera = serviciosDe(e.id).filter(function (s) { return s.fecha < e.entrada || s.fecha > e.salida; }).length;
       if (fuera) items = items.concat([{ txt: e.grupo + ': ' + plural(fuera, 'servicio queda', 'servicios quedan') + ' fuera de las fechas del evento', acc: "A.ir('/evento/" + jsq(e.id) + "')", fuerte: true }]);
     });
@@ -1884,10 +1884,83 @@
     return { desde: a + '-01-01', hasta: a + '-12-31', txt: 'Año ' + a };
   }
 
+  // ---------- Próximos servicios (0.5.4): árbol Evento › Día › Comida/Cena con lo que falta ----------
+  function faltaServicio(s, e) {
+    var conT = eventoConTurnos(e);
+    return { menu: servicioVacio(s), coc: conT && estadoTurno(s.id).estado === 'libre', ayuda: conT && !!ayudaDe(s.id) };
+  }
+  function chipsFalta(items) {
+    var m = 0, c = 0, a = 0;
+    items.forEach(function (x) { if (x.f.menu) m++; if (x.f.coc) c++; if (x.f.ayuda) a++; });
+    var h = '';
+    if (m) h += '<span class="r pend">' + m + ' sin menú</span>';
+    if (c) h += '<span class="r libre">' + c + ' sin cocinera</span>';
+    if (a) h += '<span class="r ayuda">✋ ' + (a > 1 ? a + ' piden' : 'pide') + ' ayuda</span>';
+    return h || '<span class="r ok" aria-label="Todo preparado">✓</span>';
+  }
+  function htmlProximos() {
+    var hoy = hoyT(), lim = sumaDias(hoy, 14), ab = estado.arbolPanel || (estado.arbolPanel = {});
+    var hor = Datos.horarios() || {}, migas = [], arbol = '';
+    var evs = Datos.lista('eventos').filter(function (e) { return eventoConMenu(e) && e.salida >= hoy && e.entrada <= lim; })
+      .sort(function (a, b) { return a.entrada !== b.entrada ? (a.entrada < b.entrada ? -1 : 1) : (norm(a.grupo) < norm(b.grupo) ? -1 : 1); });
+    function nodoP(niv, k, tit, sub, chips, abierto) {
+      return '<button class="nodo n' + niv + (abierto ? ' abierto' : '') + '" role="treeitem" aria-expanded="' + abierto + '" onclick="A.arbolPanel(' + niv + ',\'' + jsq(k) + '\')">' +
+        '<span class="flecha" aria-hidden="true">›</span><span class="nodo-tit"><b>' + esc(tit) + '</b>' + (sub ? '<span class="sub">' + esc(sub) + '</span>' : '') + '</span>' +
+        '<span class="nodo-res">' + chips + '</span></button>';
+    }
+    function hojaP(x, e) {
+      var s = x.s, abierto = ab.serv === s.id, conT = eventoConTurnos(e);
+      if (abierto) migas.push(turnoN(s.turno));
+      var tags = (x.f.menu ? '<span class="etq-mini pend">Sin menú</span>' : '') + (x.f.coc ? '<span class="etq-mini libre">Sin cocinera</span>' : '') + (x.f.ayuda ? ETQ_AYUDA : '');
+      if (!tags) tags = '<span class="etq-mini ok">✓ Preparado</span>';
+      var h = '<div class="hoja-serv' + (abierto ? ' abierto' : '') + '">' +
+        '<button class="nodo n3 serv ' + s.turno + (abierto ? ' abierto' : '') + '" role="treeitem" aria-expanded="' + abierto + '" onclick="A.arbolPanel(9,\'' + jsq(s.id) + '\')">' +
+        '<span class="flecha" aria-hidden="true">›</span><span class="nodo-tit"><b>' + esc(turnoN(s.turno) + (hor[s.turno] ? ' ' + hor[s.turno] : '')) + '</b><span class="tags">' + tags + '</span></span>' +
+        '<span class="rac">' + num(racionesServicio(s)) + ' rac.</span></button>';
+      if (abierto) {
+        var esp = (s.especiales || []).map(function (z) { return z.comensal; });
+        var com = comensalesDe(e.id);
+        var pl = platosServicio(s).map(function (y) { return nombrePlato(y.id); });
+        h += '<div class="ficha-turno">' +
+          '<div class="linea"><span class="sub">Raciones</span><span>' + num(racionesServicio(s)) + (esp.length ? ' · ' + plural(esp.length, 'especial', 'especiales') + ' (' + esc(esp.join(', ')) + ')' : '') + '</span></div>' +
+          '<div class="linea"><span class="sub">Alergias</span><span>' + (com.length ? com.map(function (c) { return '<b>' + esc(c.cod) + '</b>: ' + esc(textoAlComensal(c)); }).join(' · ') : 'Ninguna') + '</span></div>' +
+          '<div class="linea"><span class="sub">Menú</span><span>' + (pl.length ? esc(pl.join(' · ')) : '<span class="ambar">Sin menú asignado</span>') + '</span></div>' +
+          '<div class="linea"><span class="sub">Cocina</span><span>' + (conT ? esc(textoTurno(s.id).txt) : 'Evento provisional: aún sin turnos') + '</span></div>' +
+          '<div class="fila-btns"><button class="btn" onclick="A.ir(\'/servicio/' + jsq(s.id) + '\')">' + (pl.length ? 'Abrir el menú' : 'Poner el menú') + '</button>' +
+          (conT ? '<button class="btn borde" onclick="A.verTurno(\'' + jsq(s.id) + '\')">Ver en Turnos</button>' : '') + '</div></div>';
+      }
+      return h + '</div>';
+    }
+    evs.forEach(function (e) {
+      var items = serviciosDe(e.id).filter(function (s) { return s.fecha >= hoy && (s.turno === 'comida' || s.turno === 'cena'); })
+        .map(function (s) { return { s: s, f: faltaServicio(s, e) }; });
+      if (!items.length) return;
+      var k1 = e.id, ab1 = ab.n1 === k1;
+      if (ab1) migas.push(e.grupo);
+      arbol += nodoP(1, k1, e.grupo, rango(e) + ' · ' + e.personas + ' pers.' + (e.estado === 'Provisional' ? ' · provisional' : ''), chipsFalta(items), ab1);
+      if (!ab1) return;
+      arbol += '<div class="rama" role="group">';
+      var dias = [], ix = {};
+      items.forEach(function (x) { if (!ix[x.s.fecha]) { ix[x.s.fecha] = { f: x.s.fecha, items: [] }; dias.push(ix[x.s.fecha]); } ix[x.s.fecha].items.push(x); });
+      dias.forEach(function (d) {
+        var k2 = k1 + '|' + d.f, ab2 = ab.n2 === k2;
+        if (ab2) migas.push(cap(fechaCorta(d.f)));
+        var sub = d.items.map(function (x) { return turnoN(x.s.turno) + ' ' + num(racionesServicio(x.s)); }).join(' · ') + ' rac.';
+        arbol += nodoP(2, k2, cap(fechaLarga(d.f)), sub, chipsFalta(d.items), ab2);
+        if (ab2) arbol += '<div class="rama" role="group">' + d.items.map(function (x) { return hojaP(x, e); }).join('') + '</div>';
+      });
+      arbol += '</div>';
+    });
+    var html = '<h3>Próximos servicios</h3>';
+    if (!arbol) return html + '<div class="vacio">No hay comidas ni cenas en las dos próximas semanas.</div>';
+    if (migas.length) html += '<div class="migas" aria-label="Dónde estás">' + migas.map(esc).join(' <span aria-hidden="true">›</span> ') + '</div>';
+    return html + '<div class="arbol" role="tree">' + arbol + '</div><p class="sub peq" style="margin:6px 0 0">Eventos de las dos próximas semanas. Toca para ver días, comidas y cenas.</p>';
+  }
+
   function vPanel() {
     titulo('Panel');
     var hoy = hoyT();
-    var av = listaAvisos();
+    var av = listaAvisos().filter(function (i) { return i.tipo !== 'sinMenu'; });   // «sin menú» va en «Próximos servicios»
     var html = '<div class="panel-cab"><b>Panel · Casa María Madre</b><span class="sub peq">Menús, alergias y compra. Se actualiza solo.</span></div>';
 
     var evVivos = Datos.lista('eventos');
@@ -1905,19 +1978,7 @@
     html += '<div class="kpis">' + kpi('Eventos (14 días)', prox14.length) + kpi('Raciones (7 días)', num(rac7)) + kpi('Avisos', av.length) + kpi('Compras sin revisar', sinEnviar) + '</div>';
     html += htmlAvisos(av);
 
-    html += '<h3>Próximos días</h3>';
-    var dias = {};
-    svVivos.forEach(function (s) {
-      var e = evento(s.evento); if (!e || !eventoConMenu(e) || s.fecha < hoy || s.fecha > sumaDias(hoy, 14)) return;
-      var d = dias[s.fecha] = dias[s.fecha] || { comida: 0, cena: 0, grupos: [], esp: 0 };
-      d[s.turno] += racionesServicio(s); d.esp += (s.especiales || []).length;
-      if (d.grupos.indexOf(e.grupo) < 0) d.grupos = d.grupos.concat([e.grupo]);
-    });
-    var fechas = Object.keys(dias).sort();
-    html += fechas.length ? '<div class="tarjeta fina"><table class="tabla"><thead><tr><th>Día</th><th>Grupos</th><th class="n">Comida</th><th class="n">Cena</th><th class="n">Esp.</th></tr></thead><tbody>' + fechas.map(function (f) {
-      var d = dias[f];
-      return '<tr onclick="A.verDia(\'' + f + '\')"><td>' + cap(fechaCorta(f)) + '</td><td>' + esc(d.grupos.join(', ')) + '</td><td class="n">' + (d.comida ? num(d.comida) : '—') + '</td><td class="n">' + (d.cena ? num(d.cena) : '—') + '</td><td class="n">' + (d.esp || '') + '</td></tr>';
-    }).join('') + '</tbody></table><p class="sub peq" style="margin:6px 0 0">Raciones totales por servicio. «Esp.» = raciones especiales.</p></div>' : '<div class="vacio">No hay servicios en las dos próximas semanas.</div>';
+    html += htmlProximos();
 
     var semana = evVivos.filter(function (e) { return eventoConMenu(e) && e.salida >= hoy && e.entrada <= sumaDias(hoy, 7); });
     if (semana.length) html += '<h3>Carteles para la puerta (esta semana)</h3><div class="tarjeta fina">' + semana.map(function (e) {
@@ -2349,6 +2410,18 @@
       else if (niv === 2) { ab.n2 = ab.n2 === k ? null : k; ab.serv = null; }
       else { ab.serv = ab.serv === k ? null : k; }
       var y = window.scrollY; render(); window.scrollTo(0, y);
+    },
+    arbolPanel: function (niv, k) {
+      var ab = estado.arbolPanel || (estado.arbolPanel = {});
+      if (niv === 1) { ab.n1 = ab.n1 === k ? null : k; ab.n2 = null; ab.serv = null; }
+      else if (niv === 2) { ab.n2 = ab.n2 === k ? null : k; ab.serv = null; }
+      else { ab.serv = ab.serv === k ? null : k; }
+      var y = window.scrollY; render(); window.scrollTo(0, y);
+    },
+    verTurno: function (sid) {
+      var s = servicio(sid); if (!s) return;
+      estado.abrirTurno = { n1: 'e:' + s.evento, n2: 'e:' + s.evento + '|' + s.fecha, serv: sid };
+      estado.tabTurnos = 'todos'; estado.agrTurnos = 'evento'; ir('/turnos');
     },
     pedirAyuda: function (sid) {
       if (!puedoPedirAyuda(sid)) { toast('Piden ayuda la supervisora o quien tiene el turno.'); return; }

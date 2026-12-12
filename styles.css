@@ -468,3 +468,13 @@ h4.dia-turnos { margin: 10px 4px 6px; font-size: 12px; text-transform: uppercase
 .caja-ayuda .fila-btns { margin-top: 4px; }
 .btn.ayuda { background: var(--mor); color: #fff; }
 .ayuda-hecha { font-size: 13px; font-weight: 600; color: var(--mor); }
+/* ---------- Próximos servicios en el Panel (0.5.4) ---------- */
+.nodo .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.nodo .tags .etq-ayuda { margin-top: 0; }
+.etq-mini { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.etq-mini.pend { background: var(--prov-suave); color: #5C3D08; }
+.etq-mini.libre { background: var(--error-suave); color: #8A1C12; }
+.etq-mini.ok { background: var(--ok-suave); color: #14532D; }
+.nodo .rac { flex: none; font-size: 13px; font-weight: 700; color: var(--texto-2); white-space: nowrap; }
+.ficha-turno .linea { display: grid; grid-template-columns: 64px 1fr; gap: 8px; font-size: 14px; }
+.ficha-turno .linea .ambar { color: #8A5A00; font-weight: 600; }
