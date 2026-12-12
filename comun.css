@@ -1,0 +1,95 @@
+/* comun.css 1.0 · 29/11/2026 · COPIA MAESTRA en el panel (casamariamadre.github.io). Cada app tiene su copia; no cambiar aquí sin anotarlo en CAMBIOS.md.
+   Sacado de styles.css de Gestión 2.6.6 con sus ajustes ya aplicados (colores v1.3 «más contraste y barra fina», tamaños 2.1.x).
+   Aquí solo va lo común: colores, base, barra, tarjetas, botones, campos, avisos y el botón para volver al panel. */
+
+/* ---------- Colores ---------- */
+:root {
+  --pri: #7A1D0B; --pri-2: #9C3A22; --pri-suave: #F3E2DB;
+  --fondo: #F2EDE8; --tarjeta: #FFFFFF; --texto: #1F1A17; --texto-2: #534A45; --linea: #D6CBC3;
+  --ok: #1F7A45; --ok-suave: #CFEBD9;
+  --prov: #B9770E; --prov-suave: #FBE3B3;
+  --error: #B42318; --error-suave: #FDE4E1;
+  --mor: #89588B; --mor-suave: #F1EAF2;
+  --dia: #0B6E8A; --dia-suave: #CDEAF2;
+  --pas: #6B717A; --pas-suave: #E3E5E8;
+  --tel: #C62828; --tel-suave: #FBDADA;
+  --mail: #D46A00; --mail-suave: #FFE2C2;
+  --bloq: #3D4652; --bloq-suave: #D7DBE1;
+  --radio: 14px;
+  --sombra: 0 1px 3px rgba(31,26,23,.12), 0 4px 12px rgba(31,26,23,.08);
+  --seguro-abajo: env(safe-area-inset-bottom, 0px);
+}
+
+/* ---------- Base ---------- */
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background: var(--fondo); color: var(--texto); font-size: 1rem; line-height: 1.4;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+
+/* ---------- Barra superior (fina) ---------- */
+.barra {
+  position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between;
+  padding: calc(6px + env(safe-area-inset-top, 0px)) 14px 6px; min-height: 44px; background: var(--pri); color: #fff;
+}
+.barra-titulo { display: flex; flex-direction: column; min-width: 0; }
+.casa { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; opacity: .8; }
+.vista {
+  font-size: 1.0625rem; font-weight: 700; line-height: 1.25; white-space: normal; overflow: hidden; text-overflow: ellipsis; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.icono { background: rgba(255,255,255,.14); border: 0; color: #fff; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; }
+.icono svg { width: 19px; height: 19px; }
+.aviso { background: var(--prov-suave); color: #6B4A10; font-size: 13px; padding: 8px 16px; text-align: center; }
+.aviso.demo { background: #E8EEF9; color: #23406E; }
+.franja-pruebas { flex: 0 0 auto; background: #F2B705; color: #3a2a00; font: 700 0.78rem/1.3 Arial, sans-serif; text-align: center; padding: 5px 8px; letter-spacing: .3px; }
+@media print { .franja-pruebas { display: none !important; } }
+
+/* ---------- Elementos ---------- */
+.tarjeta { background: var(--tarjeta); border: 1px solid var(--linea); border-radius: var(--radio); box-shadow: var(--sombra); padding: 16px; margin-bottom: 14px; }
+h2 { font-size: 1.0625rem; margin: 0 0 12px; overflow-wrap: anywhere; }
+h3 { font-size: 0.8125rem; text-transform: uppercase; letter-spacing: .06em; color: var(--texto-2); margin: 18px 0 8px; }
+.sub { color: var(--texto-2); font-size: 0.875rem; overflow-wrap: anywhere; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 12px;
+  padding: 10px 14px; font-weight: 600; background: var(--pri); color: #fff; min-height: 48px; text-decoration: none;
+  text-align: center; line-height: 1.25; white-space: normal; overflow-wrap: anywhere;
+}
+.btn.sec { background: var(--pri-suave); color: var(--pri); }
+.btn.borde { background: transparent; border: 1.5px solid var(--linea); color: var(--texto); }
+.btn.peligro { background: var(--error-suave); color: var(--error); }
+.btn.ancho { width: 100%; }
+.btn:disabled { opacity: .5; }
+.fila-btns { display: flex; gap: 10px; flex-wrap: wrap; }
+.fila-btns .btn { flex: 1 1 140px; }
+
+label.campo { display: block; margin-bottom: 12px; }
+label.campo > span { display: block; font-size: 13px; font-weight: 600; color: var(--texto-2); margin-bottom: 5px; }
+.entrada, select.entrada, textarea.entrada {
+  width: 100%; border: 1.5px solid #C9BDB4; border-radius: 12px; padding: 12px; background: #fff; min-height: 48px; font-size: 16px;
+}
+.entrada:focus { outline: none; border-color: var(--pri-2); box-shadow: 0 0 0 3px var(--pri-suave); }
+textarea.entrada { min-height: 80px; resize: vertical; }
+.segmento { display: flex; flex-wrap: wrap; gap: 4px; background: #E9E2DC; border-radius: 12px; padding: 4px; border: 1.5px solid var(--linea); }
+.segmento button { flex: 1 1 auto; min-height: 44px; border: 0; background: none; padding: 8px 10px; border-radius: 9px; font-weight: 600; font-size: 0.875rem; line-height: 1.2; color: var(--texto-2); white-space: normal; text-align: center; }
+.segmento button.activo { background: #fff; color: var(--pri); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+.error-txt { color: var(--error); font-size: 14px; margin: 6px 0 0; }
+.vacio { text-align: center; color: var(--texto-2); padding: 30px 10px; }
+.spinner { width: 42px; height: 42px; border-radius: 50%; border: 4px solid var(--pri-suave); border-top-color: var(--pri); animation: gira .8s linear infinite; }
+@keyframes gira { to { transform: rotate(360deg); } }
+.toast { position: fixed; left: 16px; right: 16px; bottom: calc(150px + var(--seguro-abajo)); z-index: 70; background: #2B2522; color: #fff; padding: 12px 16px; border-radius: 12px; text-align: center; font-size: 15px; max-width: 480px; margin: 0 auto; }
+.toast.error { background: var(--error); }
+
+/* ---------- Botón para volver al panel: casita a la izquierda del título ----------
+   HTML (primer elemento dentro de <header class="barra">; en pruebas href="/panel-pruebas/"):
+   <a class="icono volver-panel" href="/" aria-label="Volver a Casa María Madre" title="Casa María Madre">
+     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5h4v5"/></svg>
+   </a> */
+.volver-panel { flex: none; margin-right: 10px; text-decoration: none; }
+.volver-panel ~ .barra-titulo { flex: 1 1 auto; }
+.volver-panel svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.volver-panel:active { opacity: .6; }

@@ -12,6 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="comun.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -26,6 +27,12 @@
       <div class="barra-titulo">
         <span class="casa" id="tituloCasa">Casa María Madre · Menús</span>
         <span class="vista" id="tituloVista"></span>
+      </div>
+      <div class="barra-acciones">
+        <span class="estado-guardado" id="estadoGuardado" hidden></span>
+        <button class="icono" id="btnRecargar" aria-label="Actualizar" hidden>
+          <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
       </div>
     </header>
     <div id="aviso" class="aviso" hidden></div>
@@ -43,6 +50,7 @@
   <script src="config.js"></script>
   <script src="alergenos.js"></script>
   <script src="datos-demo.js"></script>
+  <script src="datos.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
