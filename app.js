@@ -591,10 +591,11 @@
         case 'plato': marcarMenu('platos'); vPlato(a); break;
         case 'plato-editar': marcarMenu('platos'); vPlatoForm(a); break;
         case 'compras': marcarMenu('compras'); a ? vCompra(a) : vCompras(); break;
-        case 'ingredientes': marcarMenu('compras'); vIngredientes(); break;
+        case 'ingredientes': marcarMenu('compras'); if (['ingredientes', 'ingrediente'].indexOf(estado.rutaAnt) < 0) { estado.arbolIng = {}; estado.buscaIng = ''; } vIngredientes(); break;
         case 'ingrediente': marcarMenu('compras'); vIngredienteForm(a); break;
         case 'mas': marcarMenu('mas'); vMas(); break;
-        case 'menus': marcarMenu('mas'); vMenus(); break;
+        case 'menus': marcarMenu('platos'); if (['menus', 'menu-editar'].indexOf(estado.rutaAnt) < 0) estado.arbolMenus = {}; vMenus(); break;
+        case 'menu-editar': marcarMenu('platos'); vMenuForm(a); break;
         case 'sugerencias': marcarMenu('mas'); vSugerencias(); break;
         case 'ayuda': marcarMenu('mas'); vAyuda(); break;
         case 'gestor-demo': marcarMenu('mas'); if (HOJA) { ir('/mas'); break; } vGestorDemo(a); break;
@@ -1276,7 +1277,7 @@
 
     var menus = Datos.lista('menus');
     if (menus.length) {
-      html += '<div class="tarjeta fina"><div class="sub" style="margin-bottom:6px">Atajo: usar un menú guardado</div><div class="chips">' +
+      html += '<div class="tarjeta fina"><div class="sub" style="margin-bottom:6px">Usar un menú guardado</div><div class="chips">' +
         menus.map(function (m) { return '<button class="chip" onclick="A.aplicarMenu(\'' + jsq(s.id) + '\',\'' + jsq(m.id) + '\')">' + esc(m.nombre) + '</button>'; }).join('') + '</div></div>';
     }
 
@@ -1587,12 +1588,16 @@
   // =====================================================================
   // PLATOS
   // =====================================================================
+  function segmentoPlatos(act) {
+    return '<div class="segmento" style="margin-bottom:12px"><button class="' + (act === 'platos' ? 'activo' : '') + '" onclick="A.ir(\'/platos\')">Platos</button>' +
+      '<button class="' + (act === 'menus' ? 'activo' : '') + '" onclick="A.ir(\'/menus\')">Menús</button></div>';
+  }
   function vPlatos() {
     titulo('Platos');
     var f = estado.filtroPlatos;
     var todosVivos = Datos.lista('platos');
     var cont = function (st) { return todosVivos.filter(function (p) { return p.estado === st; }).length; };
-    var html = '<div class="fila-btns" style="margin:0 0 12px"><button class="btn" onclick="A.nuevoPlato()">+ Nuevo plato</button><button class="btn sec" onclick="A.ir(\'/ingrediente/nuevo\')">+ Nuevo ingrediente</button></div>';
+    var html = segmentoPlatos('platos') + '<div class="fila-btns" style="margin:0 0 12px"><button class="btn" onclick="A.nuevoPlato()">+ Nuevo plato</button><button class="btn sec" onclick="A.ir(\'/ingrediente/nuevo\')">+ Nuevo ingrediente</button></div>';
     html += '<input class="entrada" id="buscaPl" placeholder="Buscar plato…" value="' + esc(estado.buscaPlatos) + '" style="margin-bottom:10px">';
     html += '<div class="chips" style="margin-bottom:10px">' + [['todos', 'Todos'], ['aprobado', 'Aprobados'], ['pendiente', 'Pendientes (' + cont('pendiente') + ')'], ['corregir', 'Corregir (' + cont('corregir') + ')']].map(function (x) {
       return '<button class="chip' + (f === x[0] ? ' activo' : '') + '" onclick="A.filtrarPlatos(\'' + x[0] + '\')">' + x[1] + '</button>';
@@ -1789,21 +1794,29 @@
     pintar(html);
     function lista(q) {
       q = norm(q);
-      var h = '';
+      var h = '', ab = estado.arbolIng || (estado.arbolIng = {});
       var todos = Datos.lista('ingredientes');
       categoriasConUsadas(todos).forEach(function (cat) {
         var g = todos.filter(function (i) { return (i.categoria || 'Otros') === cat && (!q || norm(i.nombre).indexOf(q) >= 0); })
           .sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
         if (!g.length) return;
-        h += '<h3>' + cat + '</h3><div class="tarjeta fina">' + g.map(function (i) {
-          return '<div class="fila toca" onclick="A.ir(\'/ingrediente/' + jsq(i.id) + '\')"><span class="izq">' + esc(i.nombre) + ' <span class="sub">(' + i.unidad + (i.presentacion ? ' · ' + esc(i.presentacion) : '') + ')</span>' +
-            (i.revisar ? '<br><span class="etiqueta pendiente">revisar etiqueta</span>' : '') + (i.congelado ? ' <span class="etiqueta borrador">congelado</span>' : '') + '</span>' + (i.alergenos.length ? iconosDe(i.alergenos, 'p') : '') + '</div>';
+        var a1 = !!q || ab.n1 === cat, rev = g.filter(function (i) { return i.revisar; }).length;
+        h += '<button class="nodo n1' + (a1 ? ' abierto' : '') + '" aria-expanded="' + a1 + '" onclick="A.arbolIng(\'' + jsq(cat) + '\')"><span class="flecha" aria-hidden="true">›</span>' +
+          '<span class="nodo-tit"><b>' + esc(cat) + '</b></span><span class="nodo-res"><span class="r ok">' + g.length + '</span>' + (rev ? '<span class="r pend">' + rev + ' revisar</span>' : '') + '</span></button>';
+        if (!a1) return;
+        h += '<div class="rama">' + g.map(function (i) {
+          return '<button class="nodo n2 hoja-plato" onclick="A.ir(\'/ingrediente/' + jsq(i.id) + '\')"><span class="nodo-tit"><b>' + esc(i.nombre) + '</b><span class="sub peq">' + i.unidad + (i.presentacion ? ' · ' + esc(i.presentacion) : '') + (i.precio ? ' · ' + euros(i.precio) : '') + '</span>' +
+            (i.revisar || i.congelado ? '<span class="tags">' + (i.revisar ? '<span class="etiqueta pendiente">revisar etiqueta</span>' : '') + (i.congelado ? '<span class="etiqueta borrador">congelado</span>' : '') + '</span>' : '') + '</span>' +
+            (i.alergenos.length ? iconosDe(i.alergenos, 'p') : '') + '</button>';
         }).join('') + '</div>';
       });
+      if (h) h = (q ? '' : '') + '<div class="arbol" role="tree">' + h + '</div>';
       $('#listaIng').innerHTML = h || '<div class="vacio">No hay ingredientes con ese nombre.</div>';
     }
-    lista('');
-    $('#buscaIng').oninput = function () { lista(this.value); };
+    lista(estado.buscaIng || '');
+    $('#buscaIng').value = estado.buscaIng || '';
+    $('#buscaIng').oninput = function () { estado.buscaIng = this.value; lista(this.value); };
+    A._listaIng = lista;
   }
 
   // ---------- Categorías de ingredientes (0.5.7) ----------
@@ -1997,8 +2010,11 @@
       return con ? '<br>Coste estimado: <b>' + euros(tot2) + '</b>' + (con < ids.length ? ' (' + con + ' de ' + ids.length + ' con precio)' : '') : '';
     })() + '</div></div>';
     if (bloq) html += '<div class="avisos gris">' + SVG.candado + ' Evento cerrado: la compra solo se puede consultar.</div>';
-    if (!ids.length && !extras.length) { pintar(html + '<div class="vacio">Asigna platos al evento para calcular la compra.</div>'); return; }
-    html += '<div class="pasos"><div><b>1</b> Mira la despensa y marca cada línea: <span class="chip-m ok">✔ Hay</span> <span class="chip-m poco">◐ Poco</span> <span class="chip-m comprar">✖ Comprar</span></div>' +
+    var vaciosC = serviciosDe(eid).filter(servicioVacio);
+    if (vaciosC.length && !bloq) html += '<div class="avisos"><b>⚠︎ ' + plural(vaciosC.length, 'servicio sin menú', 'servicios sin menú') + '</b> (no cuentan en la compra). Toca para ponerlo:' +
+      vaciosC.map(function (sv) { return '<button onclick="A.ir(\'/servicio/' + jsq(sv.id) + '\')">› ' + esc(cap(fechaLarga(sv.fecha))) + ' · ' + turnoN(sv.turno) + '</button>'; }).join('') + '</div>';
+    if (!ids.length) html += '<div class="vacio" style="margin-bottom:12px">Aún no hay platos: la compra se calcula sola al poner los menús. Mientras, puedes apuntar líneas libres.</div>';
+    if (ids.length) html += '<div class="pasos"><div><b>1</b> Mira la despensa y marca cada línea: <span class="chip-m ok">✔ Hay</span> <span class="chip-m poco">◐ Poco</span> <span class="chip-m comprar">✖ Comprar</span></div>' +
       '<div><b>2</b> Ajusta la cantidad si hace falta y añade notas.</div><div><b>3</b> «Enviar pedido» manda solo lo marcado como Poco o Comprar.</div></div>';
     var porSec = {};
     ids.forEach(function (k) { var i = ingrediente(k); if (!i) return; porSec[seccionDe(i)] = (porSec[seccionDe(i)] || []).concat([k]); });
@@ -3127,18 +3143,102 @@
     };
   }
 
+  // ---------- Menús guardados (0.5.8): en Platos, en árbol, con crear, editar, duplicar y eliminar ----------
+  function platosDeMenu(m) {
+    var r = []; CURSOS.forEach(function (c) { ((m.platos || {})[c.id] || []).forEach(function (pid) { r.push({ curso: c, p: plato(pid), id: pid }); }); }); return r;
+  }
   function vMenus() {
-    titulo('Menús guardados', '/mas');
-    var ms = Datos.lista('menus');
-    var html = ms.length ? ms.map(function (m) {
-      var ps = [];
-      CURSOS.forEach(function (c) { (m.platos[c.id] || []).forEach(function (pid) { var p = plato(pid); if (p) ps = ps.concat([p.nombre]); }); });
-      return '<div class="tarjeta fina"><div class="servicio-cab"><b>' + esc(m.nombre) + '</b>' + (m.modalidad ? '<span class="etiqueta modalidad">' + esc(m.modalidad) + '</span>' : '') + '</div>' +
-        '<div class="sub">' + esc(ps.join(' · ')) + '</div><button class="enlace" style="color:var(--error)" onclick="A.borrarMenu(\'' + jsq(m.id) + '\')">Eliminar</button></div>';
-    }).join('') : '<div class="vacio">Aún no hay menús guardados.</div>';
-    html += '<p class="sub peq">Para guardar un menú: abre una comida o cena de un evento → «Guardar como menú».</p>';
+    titulo('Platos');
+    var ms = Datos.lista('menus').sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
+    var ab = estado.arbolMenus || (estado.arbolMenus = {});
+    var html = segmentoPlatos('menus') + '<div class="fila-btns" style="margin:0 0 12px"><button class="btn" onclick="A.ir(\'/menu-editar/nuevo\')">+ Nuevo menú</button></div>';
+    if (!ms.length) { pintar(html + '<div class="vacio">Aún no hay menús guardados. Crea uno o, desde una comida, «Guardar como menú».</div>'); return; }
+    var grupos = [], ix = {};
+    ms.forEach(function (m) { var k = m.modalidad || ''; if (!ix[k]) { ix[k] = { k: k, l: [] }; grupos.push(ix[k]); } ix[k].l.push(m); });
+    grupos.sort(function (a, b) { return a.k === '' ? 1 : b.k === '' ? -1 : a.k.localeCompare(b.k, 'es'); });
+    var arbol = '';
+    grupos.forEach(function (g) {
+      var a1 = ab.n1 === g.k;
+      arbol += '<button class="nodo n1' + (a1 ? ' abierto' : '') + '" aria-expanded="' + a1 + '" onclick="A.arbolMenus(1,\'' + jsq(g.k) + '\')"><span class="flecha" aria-hidden="true">›</span>' +
+        '<span class="nodo-tit"><b>' + esc(g.k || 'Sin modalidad') + '</b></span><span class="nodo-res"><span class="r ok">' + g.l.length + '</span></span></button>';
+      if (!a1) return;
+      arbol += '<div class="rama">' + g.l.map(function (m) {
+        var a2 = ab.serv === m.id, pl = platosDeMenu(m);
+        var al = []; pl.forEach(function (x) { if (x.p) alergenosPlato(x.p).forEach(function (a) { if (al.indexOf(a) < 0) al.push(a); }); });
+        var h = '<div class="hoja-serv' + (a2 ? ' abierto' : '') + '"><button class="nodo n2 serv' + (a2 ? ' abierto' : '') + '" aria-expanded="' + a2 + '" onclick="A.arbolMenus(9,\'' + jsq(m.id) + '\')"><span class="flecha" aria-hidden="true">›</span>' +
+          '<span class="nodo-tit"><b>' + esc(m.nombre) + '</b><span class="sub peq">' + plural(pl.length, 'plato', 'platos') + '</span></span>' + iconosDe(ordenAl(al), 'p') + '</button>';
+        if (a2) {
+          h += '<div class="ficha-turno">' + (pl.length ? CURSOS.map(function (c) {
+            var xs = pl.filter(function (x) { return x.curso.id === c.id; });
+            return xs.length ? '<div class="linea"><span class="sub">' + c.nombre + '</span><span>' + xs.map(function (x) { return esc(x.p ? x.p.nombre : '¿?') + ' ' + (x.p ? iconosPlato(x.p, 'p') : ''); }).join('<br>') + '</span></div>' : '';
+          }).join('') : '<span class="sub">Sin platos.</span>') +
+            '<div class="acciones"><button class="btn" onclick="A.ir(\'/menu-editar/' + jsq(m.id) + '\')">Editar</button><button class="btn borde" onclick="A.duplicarMenu(\'' + jsq(m.id) + '\')">Duplicar</button>' +
+            '<button class="btn borde" onclick="A.borrarMenu(\'' + jsq(m.id) + '\')">Eliminar</button></div></div>';
+        }
+        return h + '</div>';
+      }).join('') + '</div>';
+    });
+    html += '<div class="arbol" role="tree">' + arbol + '</div><p class="sub peq" style="margin:6px 2px">Para usar un menú: abre una comida o cena de un evento → «Usar un menú guardado».</p>';
     pintar(html);
   }
+  function vMenuForm(id) {
+    var m0 = id === 'nuevo' ? null : Datos.uno('menus', id);
+    if (id !== 'nuevo' && !m0) { ir('/menus'); return; }
+    titulo(m0 ? 'Editar menú' : 'Nuevo menú', '/menus');
+    if (!borradorMenu || borradorMenu.id !== id) borradorMenu = { id: id, nombre: m0 ? m0.nombre : '', modalidad: m0 ? (m0.modalidad || '') : '', platos: m0 ? clonar(m0.platos || {}) : { primero: [], segundo: [], postre: [] } };
+    var b = borradorMenu, mods = (Datos.meta().modalidades || []).slice();
+    if (b.modalidad && mods.indexOf(b.modalidad) < 0) mods.push(b.modalidad);
+    var aprob = Datos.lista('platos').filter(function (p) { return p.estado !== 'corregir'; }).sort(function (x, y) { return x.nombre.localeCompare(y.nombre, 'es'); });
+    var html = '<div class="tarjeta"><label class="campo"><span>Nombre</span><input class="entrada" id="mNom" value="' + esc(b.nombre) + '" placeholder="Menú de invierno 1"></label>' +
+      '<label class="campo"><span>Modalidad</span><select class="entrada" id="mMod"><option value="">(sin modalidad)</option>' + mods.map(function (x) { return '<option' + (x === b.modalidad ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select></label></div>';
+    CURSOS.forEach(function (c) {
+      var lista = b.platos[c.id] || (b.platos[c.id] = []);
+      html += '<h3>' + c.nombre + '</h3><div class="tarjeta fina">' + lista.map(function (pid, n) {
+        var p = plato(pid);
+        return '<div class="fila"><span class="izq">' + esc(p ? p.nombre : '¿?') + ' ' + (p ? iconosPlato(p, 'p') : '') + '</span><button class="btn mini borde" onclick="A.menuQuitar(\'' + c.id + '\',' + n + ')">Quitar</button></div>';
+      }).join('') +
+        '<select class="entrada" style="margin-top:6px" onchange="A.menuAnadir(\'' + c.id + '\',this.value)"><option value="">+ Añadir ' + c.nombre.toLowerCase() + '…</option>' +
+        [c.id].concat(['primero', 'segundo', 'postre', 'otro'].filter(function (t) { return t !== c.id; })).map(function (t) {
+          var g = aprob.filter(function (p) { return (p.tipo || 'otro') === t && lista.indexOf(p.id) < 0; });
+          return g.length ? '<optgroup label="' + esc(tipoN(t) + 's') + (t === c.id ? '' : ' (otro tipo)') + '">' + g.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.nombre) + '</option>'; }).join('') + '</optgroup>' : '';
+        }).join('') + '</select></div>';
+    });
+    html += '<p class="error-txt" id="mErr" hidden></p><div class="fila-btns"><button class="btn borde" onclick="A.cancelarMenu()">Cancelar</button><button class="btn" onclick="A.guardarMenuForm()">Guardar</button></div>';
+    pintar(html);
+    $('#mNom').oninput = function () { b.nombre = this.value; };
+    $('#mMod').onchange = function () { b.modalidad = this.value; };
+  }
+  var borradorMenu = null;
+  var accionesMenus = {
+    arbolIng: function (cat) {
+      var ab = estado.arbolIng || (estado.arbolIng = {}); ab.n1 = ab.n1 === cat ? null : cat;
+      if (A._listaIng) { var y = window.scrollY; A._listaIng(estado.buscaIng || ''); window.scrollTo(0, y); }
+    },
+    arbolMenus: function (niv, k) {
+      var ab = estado.arbolMenus || (estado.arbolMenus = {});
+      if (niv === 1) { ab.n1 = ab.n1 === k ? null : k; ab.serv = null; } else { ab.serv = ab.serv === k ? null : k; }
+      var y = window.scrollY; render(); window.scrollTo(0, y);
+    },
+    menuAnadir: function (curso, pid) { if (!pid || !borradorMenu) return; (borradorMenu.platos[curso] = borradorMenu.platos[curso] || []).push(pid); vMenuForm(borradorMenu.id); },
+    menuQuitar: function (curso, n) { if (!borradorMenu) return; borradorMenu.platos[curso].splice(n, 1); vMenuForm(borradorMenu.id); },
+    cancelarMenu: function () { borradorMenu = null; ir('/menus'); },
+    guardarMenuForm: function () {
+      var b = borradorMenu; if (!b) return;
+      if (!b.nombre.trim()) { var x = $('#mErr'); x.textContent = 'Escribe el nombre del menú.'; x.hidden = false; return; }
+      var n = platosDeMenu(b).length;
+      if (!n) { var x2 = $('#mErr'); x2.textContent = 'Añade al menos un plato.'; x2.hidden = false; return; }
+      var reg = b.id === 'nuevo' ? {} : Datos.uno('menus', b.id);
+      reg.nombre = b.nombre.trim(); reg.modalidad = b.modalidad; reg.platos = clonar(b.platos);
+      var g = Datos.poner('menus', reg);
+      estado.arbolMenus = { n1: reg.modalidad || '', serv: g.id };
+      borradorMenu = null; toast('Menú guardado'); ir('/menus');
+    },
+    duplicarMenu: function (mid) {
+      var m = Datos.uno('menus', mid); if (!m) return;
+      var g = Datos.poner('menus', { nombre: m.nombre + ' (copia)', modalidad: m.modalidad || '', platos: clonar(m.platos) });
+      estado.arbolMenus = { n1: m.modalidad || '', serv: g.id }; toast('Duplicado: edítalo para cambiarlo'); render();
+    }
+  };
 
   function vSugerencias() {
     titulo('Sugerencia o fallo', '/mas');
@@ -3694,6 +3794,7 @@
   };
   Object.keys(accionesTurnos).forEach(function (k) { window.A[k] = accionesTurnos[k]; });
   Object.keys(accionesCategorias).forEach(function (k) { window.A[k] = accionesCategorias[k]; });
+  Object.keys(accionesMenus).forEach(function (k) { window.A[k] = accionesMenus[k]; });
 
   // =====================================================================
   // ARRANQUE
