@@ -11,11 +11,11 @@
   var VERSION_DATOS = 3;
   var COLECCIONES = [
     'ajustes', 'ingredientes', 'platos', 'menus', 'eventos',
-    'servicios', 'comensales', 'compras', 'extras', 'carteles', 'sugerencias'
+    'servicios', 'comensales', 'compras', 'extras', 'carteles', 'sugerencias', 'turnos'
   ];
   var PREFIJOS_ID = {
     ajustes: 'aj', ingredientes: 'i', platos: 'p', menus: 'm', eventos: 'e',
-    servicios: 's', comensales: 'k', compras: 'c', extras: 'x', carteles: 'cartel', sugerencias: 'g'
+    servicios: 's', comensales: 'k', compras: 'c', extras: 'x', carteles: 'cartel', sugerencias: 'g', turnos: 't'
   };
 
   var AJUSTES_DEFECTO = {
@@ -28,7 +28,8 @@
     'plazo.menu': 'lun',
     'plazo.pedidos': 'lun',
     'plazo.cierre': 'mar',
-    'plazo.margenMinimo': 2
+    'plazo.margenMinimo': 2,
+    'turnos.confirman': 'supervisora'
   };
 
   function prefijo() {
@@ -480,6 +481,7 @@
     }
     D.remoto.servidor = res.servidor || D.remoto.servidor;
     D.remoto.horarios = res.horarios || D.remoto.horarios || {};
+    if (Array.isArray(res.personas)) D.remoto.personas = res.personas.map(function (p) { return { id: p.id, nombre: p.nombre, papel: p.papel, activa: p.activa !== false }; });
     D.remoto.entorno = res.entorno || D.remoto.entorno || '';
     if (res.persona && sesion) {
       sesion.persona = { id: res.persona.id, nombre: res.persona.nombre, papel: res.persona.papel };
@@ -719,13 +721,15 @@
       return clonar(reg);
     },
 
-    borrar: function (coleccion, id) {
+    /** extra (opcional): campos que se guardan junto con el borrado, en el mismo cambio (p. ej. el motivo). */
+    borrar: function (coleccion, id, extra) {
       validarColeccion(coleccion);
       var lista = D[coleccion];
       var idx = indicePorId(lista, id);
       if (idx < 0) return null;
       var existente = lista[idx];
       var modAnterior = existente.mod || null;
+      if (extra && typeof extra === 'object') Object.keys(extra).forEach(function (k) { existente[k] = clonar(extra[k]); });
       existente.borrado = true;
       tocar(existente);
 
@@ -885,6 +889,8 @@
     haySesion: function () { return !modoHoja() || !!sesion; },
     persona: function () { return sesion && sesion.persona ? clonar(sesion.persona) : null; },
     horarios: function () { return clonar((D && D.remoto && D.remoto.horarios) || {}); },
+    /** Personas activas del equipo (id, nombre, papel), tal como llegan en la última lectura. Sin claves. */
+    personasEquipo: function () { return clonar((D && D.remoto && D.remoto.personas) || []); },
     suscribir: function (fn) { if (typeof fn === 'function') oyentes.push(fn); },
     estadoConexion: function () {
       return {

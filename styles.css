@@ -30,7 +30,7 @@ main { padding: 16px 16px calc(96px + var(--seguro-abajo)); max-width: 720px; ma
 
 /* ---------- Menú inferior ---------- */
 .menu {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(5, 1fr);
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(6, 1fr);
   background: var(--tarjeta); border-top: 1px solid var(--linea); padding: 6px 6px calc(6px + var(--seguro-abajo));
 }
 .menu button { background: none; border: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; color: var(--texto-2); font-size: 11px; }
@@ -388,3 +388,76 @@ body[data-vista="entrar"] .barra .icono#btnAtras { display: none; }
 .entrar-tit { display: flex; flex-direction: column; }
 .entrar-tit b { font-size: 22px; color: var(--pri); }
 .entrar-pie { text-align: center; margin-top: 14px; }
+
+/* ---------- Turnos de cocina (0.5.0) ---------- */
+.menu button { position: relative; }
+.menu .badge { position: absolute; top: 1px; left: calc(50% + 6px); background: var(--error); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; min-width: 16px; padding: 0 4px; border-radius: 999px; }
+.tabs-turnos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; background: #fff; border-radius: 12px; border: 1.5px solid var(--linea); padding: 4px; margin-bottom: 12px; }
+.tabs-turnos button { border: 0; background: none; border-radius: 9px; padding: 8px 4px; font-weight: 700; color: var(--texto-2); display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 52px; }
+.tabs-turnos button .n { font-size: 12px; background: var(--pas-suave); color: var(--bloq); border-radius: 999px; padding: 0 9px; }
+.tabs-turnos button.activo { background: var(--pri-suave); color: var(--pri); }
+.tabs-turnos button.activo .n { background: var(--pri); color: #fff; }
+.aviso-turnos { background: var(--error-suave); color: #8A1C12; border-radius: 12px; padding: 10px 12px; font-size: 14px; margin-bottom: 12px; }
+h3.dia-turnos { margin: 16px 2px 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--texto-2); }
+.tarjeta.turno { padding: 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 10px; }
+.tarjeta.turno .fila-btns { margin-top: 0; }
+.turno-cab { display: flex; gap: 12px; align-items: flex-start; }
+.turno-hora { width: 62px; flex: none; text-align: center; border-radius: 10px; padding: 6px 0; color: #fff; background: var(--pri-2); display: flex; flex-direction: column; font-size: 13px; }
+.turno-hora.cena { background: var(--bloq); }
+.turno-hora span { font-size: 12px; }
+.turno-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.turno-info b { font-size: 15px; }
+.etq-turno { align-self: flex-start; margin-top: 4px; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 3px 10px; background: var(--pas-suave); color: var(--bloq); }
+.etq-turno.pend { background: var(--prov-suave); color: #5C3D08; }
+.etq-turno.ok { background: var(--ok-suave); color: #14532D; }
+.etq-turno.conflicto { background: var(--error-suave); color: #8A1C12; }
+.marca-turno { position: absolute; right: 3px; top: 3px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 999px; font-size: 10px; font-weight: 800; line-height: 16px; text-align: center; color: #fff; z-index: 2; }
+.marca-turno.libre { background: var(--error); }
+.marca-turno.pend { background: var(--prov); }
+label.opcion { display: flex; align-items: center; gap: 10px; padding: 12px 4px; min-height: 44px; font-weight: 600; }
+.tabs-turnos.cuatro { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.tabs-turnos.cuatro button { font-size: 13px; padding: 8px 2px; }
+.grupo-turnos { margin-bottom: 10px; }
+.grupo-cab { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; background: #fff; border: 1.5px solid var(--linea); border-radius: 12px; padding: 10px 12px; min-height: 52px; color: var(--texto); }
+.grupo-turnos.abierto > .grupo-cab { border-color: var(--pri-2); margin-bottom: 8px; }
+.grupo-cab .flecha { font-size: 22px; line-height: 1; color: var(--pri); transition: transform .15s; width: 14px; flex: none; }
+.grupo-turnos.abierto .flecha { transform: rotate(90deg); }
+.grupo-tit { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.grupo-tit b { font-size: 15px; }
+.grupo-res { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; }
+.grupo-res .r { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.grupo-res .r.libre { background: var(--error-suave); color: #8A1C12; }
+.grupo-res .r.pend { background: var(--prov-suave); color: #5C3D08; }
+.grupo-res .r.ok { background: var(--ok-suave); color: #14532D; }
+h4.dia-turnos { margin: 10px 4px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--texto-2); }
+.ultimo-paso { font-size: 12px; color: var(--texto-2); margin-top: 4px; }
+.hist-turno { font-size: 13px; color: var(--texto-2); }
+.hist-turno summary { cursor: pointer; font-weight: 600; color: var(--pri); min-height: 32px; display: flex; align-items: center; }
+.hist-turno ul { margin: 4px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+/* ---------- Turnos en árbol (0.5.2) ---------- */
+.barra-arbol { display: flex; gap: 8px; align-items: stretch; margin-bottom: 12px; }
+.barra-arbol .segmento { flex: 1; margin-bottom: 0; }
+.barra-arbol .plegar { min-height: 0; padding: 6px 12px; font-size: 14px; white-space: nowrap; }
+.barra-arbol .plegar[disabled] { opacity: .45; }
+.migas { position: sticky; top: 52px; z-index: 5; background: var(--pri-suave); color: var(--pri); font-size: 13px; font-weight: 700; border-radius: 10px; padding: 7px 12px; margin-bottom: 10px; box-shadow: var(--sombra); }
+.arbol { background: #fff; border: 1.5px solid var(--linea); border-radius: 12px; padding: 4px; }
+.nodo { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; background: none; border: 0; border-radius: 9px; padding: 9px 8px; min-height: 48px; color: var(--texto); }
+.nodo + .nodo, .hoja-serv + .nodo, .rama + .nodo { border-top: 1px solid #EFE7E1; }
+.nodo.abierto { background: var(--pri-suave); }
+.nodo .flecha { font-size: 20px; line-height: 1; color: var(--pri); width: 14px; flex: none; transition: transform .15s; }
+.nodo.abierto .flecha { transform: rotate(90deg); }
+.nodo-tit { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.nodo.n1 .nodo-tit b { font-size: 15px; }
+.nodo.n2 .nodo-tit b, .nodo.n3 .nodo-tit b { font-size: 14px; font-weight: 600; }
+.nodo-res { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; flex: none; max-width: 45%; }
+.nodo-res .r { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.nodo-res .r.libre { background: var(--error-suave); color: #8A1C12; }
+.nodo-res .r.pend { background: var(--prov-suave); color: #5C3D08; }
+.nodo-res .r.ok { background: var(--ok-suave); color: #14532D; }
+.rama { margin-left: 14px; padding-left: 10px; border-left: 2px solid var(--pri-2); }
+.nodo.serv .etq-turno { margin-top: 0; flex: none; max-width: 52%; text-align: right; }
+.nodo.serv.cena .nodo-tit b { color: var(--bloq); }
+.ficha-turno { margin: 2px 4px 10px 22px; padding: 10px 12px; background: var(--fondo); border-radius: 10px; display: flex; flex-direction: column; gap: 8px; }
+.ficha-turno .fila-btns { margin-top: 0; }
+.ficha-turno .ultimo-paso { margin-top: 0; }
+.lista-personas { display: flex; flex-direction: column; max-height: 45vh; overflow-y: auto; border: 1.5px solid var(--linea); border-radius: 10px; padding: 2px 10px; margin: 8px 0; }
