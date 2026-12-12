@@ -465,9 +465,11 @@
       var p = plato(pid); if (!p || p.borrado) return;
       var marg = 1 + ((p.margen != null ? p.margen : margenGen) || 0) / 100;
       (p.ingredientes || []).forEach(function (x) {
-        var t = tot[x.ing] = tot[x.ing] || { total: 0, especial: false };
+        var t = tot[x.ing] = tot[x.ing] || { total: 0, especial: false, platos: [] };
         t.total += x.cant * n * (esp ? 1 : marg);
         if (esp) t.especial = true;
+        var k = p.id + (esp ? '|esp' : ''), u = t.platos.filter(function (z) { return z.k === k; })[0];
+        if (u) u.veces++; else t.platos.push({ k: k, nombre: p.nombre, esp: !!esp, veces: 1 });
       });
     }
     serviciosDe(eid).forEach(function (s) {
@@ -2160,7 +2162,8 @@
         return '<div class="compra2' + (r.hecho ? ' hecho' : '') + (r.despensa === 'hay' ? ' tengo' : '') + '">' +
           '<div class="c-cab"><label class="c-hecho"><input type="checkbox" aria-label="Comprado" ' + (r.hecho ? 'checked' : '') + (bloq ? ' disabled' : '') + ' onchange="A.compra(\'' + jsq(eid) + '\',\'' + jsq(k) + '\',\'hecho\',this.checked)"></label>' +
           '<div class="c-nom"><span class="nom">' + esc(i.nombre) + '</span> ' + (i.alergenos.length ? iconosDe(i.alergenos, 'p') : '') +
-          '<div class="sub peq">Propuesto: <b>' + cantidad(t.total, i.unidad) + '</b>' + (pres ? ' → <b>' + esc(pres) + '</b>' : '') + (costeLinea(t.total, i) != null ? ' · ≈ ' + euros(costeLinea(t.total, i)) : '') + (t.especial ? ' · incluye ración especial' : '') + (i.congelado ? ' · congelado' : '') + '</div></div></div>' +
+          '<div class="sub peq">Propuesto: <b>' + cantidad(t.total, i.unidad) + '</b>' + (pres ? ' → <b>' + esc(pres) + '</b>' : '') + (costeLinea(t.total, i) != null ? ' · ≈ ' + euros(costeLinea(t.total, i)) : '') + (t.especial ? ' · incluye ración especial' : '') + (i.congelado ? ' · congelado' : '') + '</div>' +
+          (t.platos && t.platos.length ? '<div class="para-platos">Para: ' + esc(t.platos.map(function (z) { return z.nombre + (z.veces > 1 ? ' ×' + z.veces : '') + (z.esp ? ' (ración especial)' : ''); }).join(' · ')) + '</div>' : '') + '</div></div>' +
           '<div class="c-desp">' + DESPENSA.map(function (d) {
             return '<button class="chip-m ' + d.clase + (r.despensa === d.id ? ' activo' : '') + '"' + (bloq ? ' disabled' : '') + ' onclick="A.compra(\'' + jsq(eid) + '\',\'' + jsq(k) + '\',\'despensa\',\'' + d.id + '\')">' + d.txt + '</button>';
           }).join('') + '</div>' +
