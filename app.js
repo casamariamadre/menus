@@ -562,10 +562,24 @@
     filtroPlatos: 'todos', famPlatos: '', sinAl: '', buscaPlatos: '', buscaPasados: '', periodo: 'anio', anio: null
   };
 
+  // 0.5.13: la app recuerda el camino; «‹», Guardar y Cancelar vuelven a donde se venía.
+  var pilaNav = [], navVuelta = false, scrollVuelta = 0, scrolls = {};
+  function rutaActual() { return (location.hash || '#/panel').slice(1); }
+  function anotarNav() {
+    var p = rutaActual(), i = pilaNav.lastIndexOf(p);
+    navVuelta = false;
+    if (estado.pilaReset) { estado.pilaReset = false; pilaNav = [p]; return; }
+    if (pilaNav.length && pilaNav[pilaNav.length - 1] === p) return;
+    if (i >= 0) { pilaNav = pilaNav.slice(0, i + 1); navVuelta = true; scrollVuelta = scrolls[p] || 0; return; }
+    pilaNav.push(p); if (pilaNav.length > 40) pilaNav.shift();
+  }
+  function anterior() { return pilaNav.length > 1 ? pilaNav[pilaNav.length - 2] : null; }
+  function volver(defecto) { ir(anterior() || defecto); }
+  window.addEventListener('scroll', function () { scrolls[rutaActual()] = window.scrollY; }, { passive: true });
   function titulo(vista, atras) {
     $('#tituloVista').textContent = vista;
     var b = $('#btnAtras');
-    if (atras) { b.hidden = false; b.onclick = function () { ir(atras); }; } else b.hidden = true;
+    if (atras) { b.hidden = false; b.onclick = function () { volver(atras); }; } else b.hidden = true;
     document.title = vista + ' · Menús María Madre';
   }
   function marcarMenu(nombre) {
@@ -626,6 +640,11 @@
     var h = (location.hash || '#/panel').slice(2).split('/');
     var r = h[0], a = h[1] ? decodeURIComponent(h[1]) : h[1], b = h[2] ? decodeURIComponent(h[2]) : h[2];
     if (r !== 'elegir') estado.volverEleg = null;
+    if (vistaReducida() && RUTAS_REDUCIDA.indexOf(r) < 0) {
+      if ((r === 'evento' || r === 'servicio') && a) { var eR = r === 'evento' ? a : (servicio(a) || {}).evento; if (eR) { location.replace('#/hoja/' + encodeURIComponent(eR)); return; } }
+      location.replace('#/turnos'); return;
+    }
+    anotarNav();
     var rutaAnt = estado.rutaAct; estado.rutaAct = r; estado.rutaAnt = rutaAnt;
     if (r !== 'gestor-demo') borradorGestor = null;
     try {
@@ -654,9 +673,14 @@
         case 'gestor-demo': marcarMenu('mas'); if (HOJA) { ir('/mas'); break; } vGestorDemo(a); break;
         case 'personas': marcarMenu('mas'); vPersonas(a); break;
         case 'categorias': marcarMenu('mas'); vCategorias(); break;
+        case 'plazos': marcarMenu('mas'); vPlazos(); break;
+        case 'necesidades': marcarMenu('mas'); vNecesidades(a); break;
+        case 'necesidades-imprimir': marcarMenu('mas'); vNecesidadesImprimir(a); break;
         default: ir('/panel');
       }
       pintarBadgeTurnos();
+      pintarMenuReducido();
+      if (navVuelta && scrollVuelta) { var yv = scrollVuelta; setTimeout(function () { window.scrollTo(0, yv); }, 0); }
       setTimeout(mostrarAvisosGestor, 0);
     } catch (err) {
       console.error(err);
@@ -757,13 +781,14 @@
   }
 
   function vEventos() {
-    titulo('Eventos');
+    titulo(vistaReducida() ? 'Calendario' : 'Eventos');
     var hoy = hoyT();
+    if (vistaReducida()) estado.vistaEv = 'cal';
     var seg = '<div class="segmento"><button class="' + (estado.vistaEv === 'lista' ? 'activo' : '') + '" onclick="A.vistaEv(\'lista\')">Lista</button>' +
       '<button class="' + (estado.vistaEv === 'cal' ? 'activo' : '') + '" onclick="A.vistaEv(\'cal\')">Calendario</button></div>';
     if (estado.vistaEv === 'cal') {
       document.body.setAttribute('data-vista', 'calendario');
-      pintar(seg + calendario());
+      pintar((vistaReducida() ? '' : seg) + calendario());
       enlazarCalendario();
       return;
     }
@@ -991,13 +1016,12 @@
   var DIA_N = { dom: 0, lun: 1, mar: 2, mie: 3, 'mié': 3, jue: 4, vie: 5, sab: 6, 'sáb': 6 };
   function diaAjuste(k, def) { var v = String(Datos.ajuste(k) || def).toLowerCase().slice(0, 3); return DIA_N[v] != null ? DIA_N[v] : DIA_N[def]; }
   function ultimoDia(ref, wd, incluido) { var t = incluido ? ref : sumaDias(ref, -1); while (fechaD(t).getDay() !== wd) t = sumaDias(t, -1); return t; }
-  /** Cierre = último martes antes del primer día; si quedan menos de plazo.margenMinimo días, el de la semana anterior. */
+  // 0.5.13: cada plazo = N días antes del primer día del evento (Administración → Plazos).
+  var PLAZOS_DEF = { turnos: 5, menu: 4, pedidos: 4, cierre: 3 };
+  function diasPlazo(k) { var raw = Datos.ajuste('plazo.dias.' + k), v = Number(raw); return raw != null && raw !== '' && v >= 0 && v <= 60 ? Math.round(v) : PLAZOS_DEF[k]; }
   function fechasHitos(e) {
-    var marg = Number(Datos.ajuste('plazo.margenMinimo')); if (isNaN(marg)) marg = 2;
-    var cierre = ultimoDia(e.entrada, diaAjuste('plazo.cierre', 'mar'), false);
-    if (difDias(cierre, e.entrada) < marg) cierre = sumaDias(cierre, -7);
-    return { cierre: cierre, pedidos: ultimoDia(cierre, diaAjuste('plazo.pedidos', 'lun'), true),
-      menu: ultimoDia(cierre, diaAjuste('plazo.menu', 'lun'), true), turnos: ultimoDia(cierre, diaAjuste('plazo.turnos', 'dom'), true) };
+    return { turnos: sumaDias(e.entrada, -diasPlazo('turnos')), menu: sumaDias(e.entrada, -diasPlazo('menu')),
+      pedidos: sumaDias(e.entrada, -diasPlazo('pedidos')), cierre: sumaDias(e.entrada, -diasPlazo('cierre')) };
   }
   function hitosEvento(e) {
     var f = fechasHitos(e), hoy = hoyT(), prov = e.estado === 'Provisional';
@@ -1013,16 +1037,22 @@
       { id: 'pedidos', n: 'Pedidos', f: f.pedidos, ok: pOk, falta: !mOk ? 'falta el menú' : (sinRev ? plural(sinRev, 'línea sin revisar', 'líneas sin revisar') : '') },
       { id: 'cierre', n: 'Cierre', f: f.cierre, ok: tOk && mOk && pOk, falta: 'cuando estén los otros tres' }
     ];
-    l.forEach(function (h) { h.bloq = prov; h.vencido = !h.ok && !prov && h.f < hoy && e.entrada > hoy; });
+    var man = sumaDias(hoy, 1);
+    l.forEach(function (h) {
+      h.bloq = prov; h.vencido = !h.ok && !prov && h.f < hoy && e.entrada > hoy;
+      h.pronto = !h.ok && !prov && !h.vencido && e.entrada > hoy && (h.f === hoy || h.f === man) ? (h.f === hoy ? 'hoy' : 'mañana') : '';
+    });
     return l;
   }
   function htmlHitos(e) {
     var l = hitosEvento(e);
     var venc = l.filter(function (h) { return h.vencido; });
     var html = venc.length ? '<div class="barra-roja">⏰ Esta tarea debería estar hecha: ' + esc(venc.map(function (h) { return h.n + ' (' + fechaCorta(h.f) + ')'; }).join(' · ')) + '</div>' : '';
+    var pr = l.filter(function (h) { return h.pronto; });
+    if (pr.length) html += '<div class="barra-ambar">⏳ ' + esc(pr.map(function (h) { return h.n + ': vence ' + h.pronto; }).join(' · ')) + '</div>';
     html += '<div class="hitos">' + l.map(function (h) {
-      var cl = h.ok ? 'ok' : h.bloq ? 'bloq' : h.vencido ? 'vencido' : 'pend';
-      var est = h.ok ? '✓ Hecho' : h.bloq ? 'Previsión' : h.vencido ? 'Vencido' : 'Pendiente';
+      var cl = h.ok ? 'ok' : h.bloq ? 'bloq' : h.vencido ? 'vencido' : h.pronto ? 'pronto' : 'pend';
+      var est = h.ok ? '✓ Hecho' : h.bloq ? 'Previsión' : h.vencido ? 'Vencido' : h.pronto ? 'Vence ' + h.pronto : 'Pendiente';
       var toca = !h.bloq && h.id !== 'cierre', ab = toca && estado.hitoAbierto && estado.hitoAbierto.ev === e.id && estado.hitoAbierto.h === h.id;
       var dentro = '<b>' + h.n + (toca ? ' <span class="flecha-hito" aria-hidden="true">' + (h.id === 'pedidos' ? '›' : ab ? '▾' : '▸') + '</span>' : '') + '</b><span>' + cap(fechaCorta(h.f)) + '</span><span class="est">' + est + '</span>';
       return toca ? '<button type="button" class="hito toca ' + cl + (ab ? ' abierto' : '') + '" aria-expanded="' + !!ab + '" title="' + esc(h.ok ? '' : h.falta) + '" onclick="A.hito(\'' + jsq(e.id) + '\',\'' + h.id + '\')">' + dentro + '</button>'
@@ -1142,6 +1172,155 @@
     return h + '</div>';
   }
 
+
+  // ===== 0.5.13 · Vista reducida (cocineras y pinches) =====
+  var RUTAS_REDUCIDA = ['eventos', 'turnos', 'mas', 'hoja', 'ayuda', 'sugerencias'];
+  function vistaReducida() {
+    if (!HOJA || !Datos.haySesion()) return false;
+    var p = (Datos.persona() || {}).papel;
+    return (p === 'cocinera' || p === 'pinche') && Datos.ajuste('vista.reducida') !== false;
+  }
+  function pintarMenuReducido() {
+    var red = vistaReducida();
+    $$('#menu button').forEach(function (b) { b.hidden = red && ['eventos', 'turnos', 'mas'].indexOf(b.dataset.ir) < 0; });
+    document.body.classList.toggle('reducida', red);
+  }
+
+  // ===== 0.5.13 · Plazos (Administración) =====
+  function vPlazos() {
+    if (!esAdmin()) { ir('/mas'); return; }
+    titulo('Plazos de cada evento', '/mas');
+    var ej = null, hoy = hoyT();
+    Datos.lista('eventos').filter(function (e) { return eventoConMenu(e) && e.entrada > hoy; }).sort(function (a, b) { return a.entrada < b.entrada ? -1 : 1; }).some(function (e) { ej = e; return true; });
+    var nombres = { turnos: 'Turnos', menu: 'Menú', pedidos: 'Pedidos', cierre: 'Cierre' };
+    var html = '<p class="sub">Cada plazo se cuenta en <b>días antes del primer día</b> del evento. El día antes sale en ámbar («vence mañana», «vence hoy») y, si pasa sin hacerse, en rojo.</p><div class="tarjeta fina">' +
+      ['turnos', 'menu', 'pedidos', 'cierre'].map(function (k) {
+        return '<div class="fila"><span class="izq"><b>' + nombres[k] + '</b></span><span class="der plazo-num"><input class="entrada" type="number" min="0" max="60" inputmode="numeric" id="pz-' + k + '" value="' + diasPlazo(k) + '"> días antes</span></div>';
+      }).join('') + '</div>';
+    if (ej) {
+      var f = fechasHitos(ej);
+      html += '<p class="sub peq">Ejemplo con <b>' + esc(ej.grupo) + '</b> (empieza el ' + fechaLarga(ej.entrada) + '): turnos ' + fechaCorta(f.turnos) + ' · menú ' + fechaCorta(f.menu) + ' · pedidos ' + fechaCorta(f.pedidos) + ' · cierre ' + fechaCorta(f.cierre) + '.</p>';
+    }
+    html += '<div class="btns-arriba"><button class="btn" onclick="A.guardarPlazos()">Guardar</button><button class="btn borde" onclick="A.plazosDefecto()">Volver a los de siempre (5 · 4 · 4 · 3)</button></div>';
+    pintar(html);
+  }
+
+  // ===== 0.5.13 · Necesidades de la casa (reposición semanal) =====
+  function lunesDe(t) { var d = fechaD(t).getDay(); return sumaDias(t, d === 0 ? -6 : 1 - d); }
+  function evNec(lunes) { return 'casa-' + lunes; }
+  function lineasNec(lunes) {
+    var ev = evNec(lunes);
+    return Datos.lista('compras').filter(function (c) { return c.evento === ev; }).map(function (c) { return { c: c, i: ingrediente(c.ing) }; })
+      .filter(function (x) { return x.i; }).sort(function (a, b) { return ordenCategoria(a.i.categoria || 'Otros', b.i.categoria || 'Otros') || a.i.nombre.localeCompare(b.i.nombre, 'es'); });
+  }
+  function vNecesidades(l) {
+    if (!esAdmin()) { ir('/mas'); return; }
+    var lunes = l && /^\d{4}-\d{2}-\d{2}$/.test(l) ? lunesDe(l) : lunesDe(hoyT()), dom = sumaDias(lunes, 6);
+    titulo('Necesidades de la casa', '/mas');
+    var ls = lineasNec(lunes), pend = ls.filter(function (x) { return !x.c.hecho; }).length;
+    var html = '<div class="semana-nec"><button class="btn mini borde" onclick="A.ir(\'/necesidades/' + sumaDias(lunes, -7) + '\')" aria-label="Semana anterior">‹</button>' +
+      '<b>Semana del ' + fechaCorta(lunes) + ' al ' + fechaCorta(dom) + '</b>' +
+      '<button class="btn mini borde" onclick="A.ir(\'/necesidades/' + sumaDias(lunes, 7) + '\')" aria-label="Semana siguiente">›</button></div>' +
+      '<div class="btns-arriba"><button class="btn borde" onclick="A.ir(\'/necesidades-imprimir/' + lunes + '\')">Imprimir</button></div>' +
+      '<p class="sub peq">Solo lo que <b>falta</b> esta semana (desayunos, droguería, habitaciones, comedor…). Los artículos son los ingredientes del catálogo: si no está, créalo con su categoría.</p>' +
+      '<input class="entrada" id="necBus" placeholder="Añadir lo que falta: buscar artículo…" autocomplete="off"><div id="necRes" class="lista-bus"></div>';
+    if (!ls.length) html += '<div class="vacio">Esta semana no se ha apuntado nada.</div>';
+    else {
+      html += '<p class="sub peq" style="margin:10px 2px 4px">' + plural(ls.length, 'artículo', 'artículos') + (pend < ls.length ? ' · ' + (ls.length - pend) + ' comprados' : '') + '</p>';
+      var cat = null;
+      ls.forEach(function (x) {
+        var c = x.i.categoria || 'Otros';
+        if (c !== cat) { html += (cat ? '</div>' : '') + '<h3>' + esc(c) + '</h3><div class="tarjeta fina">'; cat = c; }
+        html += '<div class="fila nec' + (x.c.hecho ? ' hecho' : '') + '"><label class="izq"><input type="checkbox" ' + (x.c.hecho ? 'checked ' : '') + 'onchange="A.necHecho(\'' + jsq(x.c.id) + '\',this.checked)"> <b>' + esc(x.i.nombre) + '</b>' +
+          (x.c.ajuste ? ' · ' + esc(x.c.ajuste) : '') + (x.i.presentacion ? ' <span class="sub peq">(' + esc(x.i.presentacion) + ')</span>' : '') +
+          (x.c.nota ? '<br><span class="sub peq">' + esc(x.c.nota) + '</span>' : '') + '</label>' +
+          '<span class="der"><button class="btn mini borde" onclick="A.necEditar(\'' + jsq(x.c.id) + '\')">Cambiar</button></span></div>';
+      });
+      html += '</div>';
+    }
+    pintar(html);
+    buscador('necBus', 'necRes', function () {
+      var ya = ls.map(function (x) { return x.c.ing; });
+      return Datos.lista('ingredientes').filter(function (i) { return ya.indexOf(i.id) < 0; }).map(function (i) { return { id: i.id, nombre: i.nombre, sub: i.categoria || '' }; });
+    }, function (iid) { necPedir(lunes, iid); }, function (t) {
+      ingRapido(t, function (i) { necPedir(lunes, i.id); });
+    });
+  }
+  function necPedir(lunes, iid, cid) {
+    var i = ingrediente(iid), c = cid ? Datos.uno('compras', cid) : null;
+    if (!i) return;
+    modal(i.nombre, '<label class="campo"><span>¿Cuántos? (opcional)</span><input class="entrada" id="ncCant" value="' + esc(c ? c.ajuste || '' : '') + '" placeholder="p. ej. 3 paquetes"></label>' +
+      '<label class="campo"><span>Nota (opcional)</span><input class="entrada" id="ncNota" value="' + esc(c ? c.nota || '' : '') + '"></label>' +
+      '<div class="fila-btns">' + (c ? '<button class="btn borde" id="ncQuitar">Quitar de la lista</button>' : '') + '<button class="btn" id="ncOk">' + (c ? 'Guardar' : 'Añadir') + '</button></div>');
+    $('#ncOk').onclick = function () {
+      var r = c || { id: idCompra(evNec(lunes), iid), evento: evNec(lunes), ing: iid, despensa: '', hecho: false, marcaRecibida: '' };
+      r.ajuste = $('#ncCant').value.trim(); r.nota = $('#ncNota').value.trim(); r.pedir = true;
+      Datos.poner('compras', r); cerrar(); render();
+    };
+    if (c) $('#ncQuitar').onclick = function () { Datos.borrar('compras', c.id); cerrar(); render(); };
+  }
+  function vNecesidadesImprimir(l) {
+    if (!esAdmin()) { ir('/mas'); return; }
+    var lunes = lunesDe(l || hoyT()), ls = lineasNec(lunes);
+    titulo('Imprimir necesidades', '/necesidades/' + lunes);
+    document.body.classList.add('modo-hoja');
+    var html = '<div class="no-imprimir fila-btns"><button class="btn" onclick="A.imprimir()">Imprimir</button></div>' +
+      '<div class="hoja-cocina"><h2>Necesidades de la casa</h2><p class="sub">Semana del ' + fechaLarga(lunes) + ' al ' + fechaLarga(sumaDias(lunes, 6)) + '</p>';
+    if (!ls.length) html += '<p>No hay nada apuntado.</p>';
+    var cat = null;
+    ls.forEach(function (x) {
+      var c = x.i.categoria || 'Otros';
+      if (c !== cat) { html += (cat ? '</tbody></table>' : '') + '<h3>' + esc(c) + '</h3><table class="hc-tabla hc-compra"><thead><tr><th>Comprado</th><th>Artículo</th><th>Cuántos</th><th>Nota</th></tr></thead><tbody>'; cat = c; }
+      html += '<tr><td class="hc-c">' + (x.c.hecho ? '☑' : '☐') + '</td><td>' + esc(x.i.nombre) + (x.i.presentacion ? ' <span class="sub">(' + esc(x.i.presentacion) + ')</span>' : '') + '</td><td>' + esc(x.c.ajuste || '') + '</td><td>' + esc(x.c.nota || '') + '</td></tr>';
+    });
+    if (cat) html += '</tbody></table>';
+    pintar(html + '</div>');
+  }
+
+  // ===== 0.5.13 · Cuadrante de cobertura (Turnos) =====
+  function htmlCuadrante() {
+    var hoy = hoyT(), servs = serviciosTurnos();
+    var curso = Datos.lista('eventos').filter(function (e) { return e.entrada <= hoy && e.salida >= hoy && eventoConTurnos(e); }).map(function (e) { return e.id; });
+    var lun = lunesDe(hoy), finSem = sumaDias(lun, 6), fin = sumaDias(lun, 20);
+    var bloques = [{ t: 'En curso', cl: 'curso', items: [] }, { t: 'Esta semana', items: [] },
+      { t: 'Semana del ' + fechaCorta(sumaDias(lun, 7)) + ' al ' + fechaCorta(sumaDias(lun, 13)), items: [] },
+      { t: 'Semana del ' + fechaCorta(sumaDias(lun, 14)) + ' al ' + fechaCorta(fin), items: [] }];
+    servs.forEach(function (s) {
+      if (s.fecha > fin) return;
+      if (curso.indexOf(s.evento) >= 0) bloques[0].items.push(s);
+      else if (s.fecha <= finSem) bloques[1].items.push(s);
+      else if (s.fecha <= sumaDias(lun, 13)) bloques[2].items.push(s);
+      else bloques[3].items.push(s);
+    });
+    if (curso.length) bloques[0].t = 'En curso · ' + curso.map(function (id) { return evento(id).grupo; }).join(' · ');
+    var yo = yoTurnos();
+    function chip(s) {
+      var et = estadoTurno(s.id), ay = ayudaDe(s.id), cl, txt;
+      var n = function (t) { return t.persona === yo.id ? 'Tú' : t.nombre; };
+      if (et.estado === 'libre') { cl = 'libre'; txt = 'Sin cubrir'; }
+      else if (et.estado === 'conflicto') { cl = 'pend'; txt = et.turnos.map(n).join(' / '); }
+      else { cl = et.estado === 'confirmado' ? 'ok' : 'pend'; txt = n(et.turnos[0]); }
+      if (ay) cl += ' ayuda';
+      return '<button class="cq-chip ' + cl + '" onclick="A.cuadTurno(\'' + jsq(s.id) + '\')"><span class="cq-t">' + esc(turnoN(s.turno)) + '</span><span class="cq-n">' + esc(txt) + (ay ? ' · pide ayuda' : '') + '</span></button>';
+    }
+    var html = '<div class="cuadrante">';
+    bloques.forEach(function (b) {
+      if (!b.items.length && (b.cl === 'curso' || b.t === 'Esta semana')) return;
+      html += '<div class="cq-bloque ' + (b.cl || '') + '"><div class="cq-tit">' + esc(b.t) + '</div>';
+      if (!b.items.length) { html += '<p class="sub peq cq-vacio">Sin comidas ni cenas.</p></div>'; return; }
+      var porDia = {}, orden = [];
+      b.items.forEach(function (s) { if (!porDia[s.fecha]) { porDia[s.fecha] = []; orden.push(s.fecha); } porDia[s.fecha].push(s); });
+      orden.forEach(function (f) {
+        var grupos = [];
+        porDia[f].forEach(function (s) { var g = evento(s.evento).grupo; if (grupos.indexOf(g) < 0) grupos.push(g); });
+        html += '<div class="cq-dia"><div class="cq-fecha"><b>' + esc(cap(fechaCorta(f))) + '</b>' + (b.cl === 'curso' ? '' : '<span class="sub peq">' + esc(grupos.join(' · ')) + '</span>') + '</div><div class="cq-chips">' + porDia[f].map(chip).join('') + '</div></div>';
+      });
+      html += '</div>';
+    });
+    html += '<p class="cq-leyenda"><span class="cq-chip ok mini">Confirmado</span><span class="cq-chip pend mini">Pendiente</span><span class="cq-chip libre mini">Sin cubrir</span><span class="cq-chip ok ayuda mini">Pide ayuda</span></p></div>';
+    return html;
+  }
+
   function vencidosTodos() {
     var hoy = hoyT(), r = [];
     Datos.lista('eventos').forEach(function (e) {
@@ -1150,12 +1329,20 @@
     });
     return r;
   }
+  function prontosTodos() {
+    var hoy = hoyT(), r = [];
+    Datos.lista('eventos').forEach(function (e) {
+      if (!eventoConMenu(e) || e.entrada <= hoy) return;
+      hitosEvento(e).forEach(function (h) { if (h.pronto) r.push({ e: e, h: h }); });
+    });
+    return r;
+  }
 
   // ---------- Hoja de cocina imprimible (0.5.5) ----------
   function vHojaCocina(eid) {
     var e = evento(eid);
     if (!e) { ir('/eventos'); return; }
-    titulo('Hoja de cocina · ' + e.grupo, '/evento/' + eid);
+    titulo('Hoja de cocina · ' + e.grupo, vistaReducida() ? '/turnos' : '/evento/' + eid);
     document.body.classList.add('modo-hoja');
     var hor = Datos.horarios() || {}, com = comensalesDe(e.id);
     var html = '<div class="no-imprimir fila-btns" style="margin:0 0 12px"><button class="btn" onclick="A.imprimir()">Imprimir / Guardar PDF</button>' +
@@ -1930,7 +2117,7 @@
     borradorPlato = null;
     ir('/plato/' + p.id);
   }
-  function ingRapido(nom) {
+  function ingRapido(nom, alCrear) {
     modal('Nuevo ingrediente', '<label class="campo"><span>Nombre</span><input class="entrada" id="qNom"></label>' +
       '<label class="campo"><span>Unidad</span><select class="entrada" id="qUni">' + UNIDADES.map(function (u) { return '<option>' + u + '</option>'; }).join('') + '</select></label>' +
       '<label class="campo"><span>Categoría</span><select class="entrada" id="qCat">' + categorias().map(function (c) { return '<option>' + c + '</option>'; }).join('') + '</select></label>' +
@@ -1943,6 +2130,7 @@
         nombre: n, unidad: $('#qUni').value, categoria: $('#qCat').value, alergenos: [],
         presentacion: '', cantPres: 0, congelado: false, seccion: '', marca: '', revEtiqueta: '', revisar: true
       });
+      if (alCrear) { cerrar(); alCrear(i); return; }
       borradorPlato.ingredientes = borradorPlato.ingredientes.concat([{ ing: i.id, cant: i.unidad === 'ud.' ? 1 : 100 }]);
       cerrar(); render();
     };
@@ -2145,7 +2333,7 @@
         toast(nn ? 'Guardado · ' + plural(nn, 'plato vuelve', 'platos vuelven') + ' a revisión' : 'Guardado');
       } else toast('Guardado');
     }
-    A._ing = null; ir('/ingredientes');
+    A._ing = null; volver('/ingredientes');
   }
 
   // =====================================================================
@@ -2450,6 +2638,10 @@
     if (venc.length) html += '<div class="barra-roja">⏰ <b>Esta tarea debería estar hecha:</b>' + venc.map(function (x) {
       return '<button onclick="A.ir(\'/evento/' + jsq(x.e.id) + '\')">' + esc(x.e.grupo) + ' · ' + x.h.n + ' (' + fechaCorta(x.h.f) + ')</button>';
     }).join('') + '</div>';
+    var pron = prontosTodos();
+    if (pron.length) html += '<div class="barra-ambar">⏳ <b>Vence pronto:</b>' + pron.map(function (x) {
+      return '<button onclick="A.ir(\'/evento/' + jsq(x.e.id) + '\')">' + esc(x.e.grupo) + ' · ' + x.h.n + ' (vence ' + x.h.pronto + ')</button>';
+    }).join('') + '</div>';
     html += htmlAvisos(av);
 
     html += htmlProximos();
@@ -2546,11 +2738,18 @@
       html += '<div class="tarjeta fina"><div class="fila"><span class="izq">Has entrado como <b>' + esc(yo.nombre || '') + '</b><br><span class="sub">' + esc(papelN(yo.papel)) +
         (st.pendientes ? ' · ' + plural(st.pendientes, 'cambio pendiente de guardar', 'cambios pendientes de guardar') : ' · todo guardado en la hoja') + '</span></span>' +
         '<button class="btn borde" onclick="A.salir()">Salir</button></div></div>';
+      if (vistaReducida()) {
+        html += '<h3>App</h3><div class="tarjeta fina">' + fila('/sugerencias', 'Sugerencia o fallo', 'Anota lo que falla o falta') + fila('/ayuda', 'Ayuda (manual breve)', 'Cómo se usa la app') + '</div>';
+        pintar(html); return;
+      }
       if (esAdmin()) {
         html += '<h3>Administración</h3><div class="tarjeta fina">' +
           fila('/personas', 'Personas', 'Altas, papeles y claves') +
           filaAcc('A.subirCatalogo()', 'Subir catálogo desde una copia JSON', 'Ingredientes, platos y menús de una copia de seguridad') +
-          fila('/categorias', 'Categorías de ingredientes', categorias().length + ' categorías · añadir, renombrar, ordenar y unificar con las secciones antiguas') + '</div>';
+          fila('/categorias', 'Categorías de ingredientes', categorias().length + ' categorías · añadir, renombrar, ordenar y unificar con las secciones antiguas') +
+          fila('/plazos', 'Plazos de cada evento', 'Turnos ' + diasPlazo('turnos') + ' · Menú ' + diasPlazo('menu') + ' · Pedidos ' + diasPlazo('pedidos') + ' · Cierre ' + diasPlazo('cierre') + ' días antes') +
+          fila('/necesidades', 'Necesidades de la casa', 'Lo que falta esta semana: desayunos, droguería, habitaciones…') +
+          filaAcc('A.cambiarVistaReducida()', 'Vista reducida para cocineras y pinches', Datos.ajuste('vista.reducida') === false ? 'Desactivada: ven toda la app' : 'Activada: solo ven Calendario y Turnos (y consultan menús y hojas de cocina)') + '</div>';
       }
     }
     html += '<h3>Ajustes</h3><div class="tarjeta fina">' +
@@ -2563,7 +2762,7 @@
 
     html += '<h3>Copia de seguridad</h3><div class="tarjeta fina">' +
       (m.copiaRecomendada ? '<div class="avisos" style="margin:6px 0">Hay cambios importantes desde la última copia.</div>' : '') +
-      filaAcc('A.copia()', 'Guardar copia de seguridad', 'Un archivo con TODO. Última: ' + dc) +
+      filaAcc('A.copia()', 'Guardar copia de seguridad', 'Un archivo con TODO; te pregunta dónde guardarlo. Última: ' + dc) +
       (HOJA ? '' : filaAcc('A.elegirArchivo(\'restaurar\')', 'Restaurar desde copia', 'Deja la app como estaba en la copia (antes guarda lo actual)')) +
       (respaldo && !HOJA ? filaAcc('A.recuperarRespaldo()', 'Deshacer la última restauración', 'Vuelve a como estaba justo antes') : '') +
       '</div><p class="sub peq">' + (HOJA ? 'Los datos están en la hoja de Google, que se copia sola cada noche. Esta copia es un extra para guardar en ' : 'Guarda las copias en ') + '<b>APP_MENUS\\copias</b> del ordenador (o envíatelas por WhatsApp o correo desde el móvil).</p>';
@@ -2759,7 +2958,7 @@
 
   function vTurnos() {
     titulo('Turnos de cocina');
-    var pest = estado.tabTurnos || 'todos', agr = estado.agrTurnos || 'evento', yo = yoTurnos();
+    var pest = estado.tabTurnos || 'cuadrante', agr = estado.agrTurnos || 'evento', yo = yoTurnos();
     var ab = estado.arbolTurnos || (estado.arbolTurnos = {});
     var todos = serviciosTurnos().map(function (s) { return { s: s, et: estadoTurno(s.id), ay: ayudaDe(s.id) }; });
     var filtros = {
@@ -2768,11 +2967,15 @@
       mios: function (x) { return x.et.turnos.some(function (t) { return t.persona === yo.id; }); },
       confirmar: function (x) { return x.et.estado === 'pendiente' || x.et.estado === 'conflicto'; }
     };
-    var nombres = { todos: 'Todos', libres: 'Libres', mios: 'Míos', confirmar: 'Por confirmar' };
-    var html = '<div class="tabs-turnos cuatro">' + ['todos', 'libres', 'mios', 'confirmar'].map(function (k) {
-      var n = todos.filter(filtros[k]).length;
-      return '<button class="' + (pest === k ? 'activo' : '') + '" onclick="A.tabTurnos(\'' + k + '\')"><span>' + nombres[k] + '</span><span class="n">' + n + '</span></button>';
+    var nombres = { cuadrante: 'Cuadrante', todos: 'Todos', libres: 'Libres', mios: 'Míos', confirmar: 'Por confirmar' };
+    var html = '<div class="tabs-turnos cinco">' + ['cuadrante', 'todos', 'libres', 'mios', 'confirmar'].map(function (k) {
+      var n = k === 'cuadrante' ? '' : todos.filter(filtros[k]).length;
+      return '<button class="' + (pest === k ? 'activo' : '') + '" onclick="A.tabTurnos(\'' + k + '\')"><span>' + nombres[k] + '</span>' + (k === 'cuadrante' ? '' : '<span class="n">' + n + '</span>') + '</button>';
     }).join('') + '</div>';
+    if (pest === 'cuadrante') {
+      pintar(html + '<div class="btns-arriba no-imprimir"><button class="btn borde" onclick="A.imprimir()">Imprimir</button></div>' + htmlCuadrante());
+      return;
+    }
     html += '<div class="barra-arbol"><div class="segmento peq"><button class="' + (agr === 'evento' ? 'activo' : '') + '" onclick="A.agrTurnos(\'evento\')">Por evento</button>' +
       '<button class="' + (agr === 'dia' ? 'activo' : '') + '" onclick="A.agrTurnos(\'dia\')">Por día</button></div></div>';
     var lib14 = libresProximos(14), ay14 = ayudasProximas(14);
@@ -2909,6 +3112,26 @@
     hitoServ: function (sid) {
       estado.hitoServ = estado.hitoServ === sid ? null : sid;
       var y = window.scrollY; render(); window.scrollTo(0, y);
+    },
+    cuadTurno: function (sid) {
+      var s = servicio(sid); if (!s) return;
+      estado.arbolTurnos = { n1: 'e:' + s.evento, n2: 'e:' + s.evento + '|' + s.fecha, serv: sid };
+      estado.tabTurnos = 'todos'; estado.agrTurnos = 'evento'; render();
+    },
+    guardarPlazos: function () {
+      var v = {}, mal = false;
+      ['turnos', 'menu', 'pedidos', 'cierre'].forEach(function (k) { var n = Number($('#pz-' + k).value); if (!(n >= 0 && n <= 60) || $('#pz-' + k).value === '') mal = true; v[k] = Math.round(n); });
+      if (mal) { toast('Pon un número de días entre 0 y 60'); return; }
+      Object.keys(v).forEach(function (k) { Datos.ponerAjuste('plazo.dias.' + k, v[k]); });
+      toast('Plazos guardados'); render();
+    },
+    plazosDefecto: function () { Object.keys(PLAZOS_DEF).forEach(function (k) { Datos.ponerAjuste('plazo.dias.' + k, PLAZOS_DEF[k]); }); toast('Plazos de siempre'); render(); },
+    necHecho: function (id, v) { var c = Datos.uno('compras', id); if (!c) return; c.hecho = v; Datos.poner('compras', c); render(); },
+    necEditar: function (id) { var c = Datos.uno('compras', id); if (c) necPedir(c.evento.slice(5), c.ing, id); },
+    cambiarVistaReducida: function () {
+      var act = Datos.ajuste('vista.reducida') !== false;
+      confirmar(act ? 'Las cocineras y pinches volverán a ver toda la app (podrán seguir solo lo que su papel permite).' : 'Las cocineras y pinches solo verán Calendario y Turnos, y podrán consultar menús y hojas de cocina.',
+        act ? 'Desactivar' : 'Activar', function () { Datos.ponerAjuste('vista.reducida', !act); render(); });
     },
     verTurno: function (sid) {
       var s = servicio(sid); if (!s) return;
@@ -3065,10 +3288,35 @@
     var t = new Date();
     return (pref || 'menus-copia') + '-' + hoyT() + '-' + ('0' + t.getHours()).slice(-2) + ('0' + t.getMinutes()).slice(-2) + (n ? '-' + n : '') + '.json';
   }
+  // 0.5.13: pregunta dónde guardar (ordenador: «Guardar como»; móvil: «Guardar en…» del sistema)
+  function guardarComo(nombre, contenido, tipo, desc, ext, ok) {
+    var blob = new Blob([contenido], { type: tipo });
+    var descargar = function () { if (descargarArchivo(nombre, contenido, tipo, false)) ok('Guardada en la carpeta de descargas: ' + nombre); };
+    if (window.showSaveFilePicker) {
+      var acc = {}; acc[tipo.split(';')[0]] = [ext];
+      window.showSaveFilePicker({ suggestedName: nombre, types: [{ description: desc, accept: acc }] }).then(function (h) {
+        return h.createWritable().then(function (w) { return w.write(blob).then(function () { return w.close(); }); }).then(function () { ok('Guardada: ' + h.name); });
+      }).catch(function (e) { if (e && e.name === 'AbortError') toast('No se ha guardado'); else descargar(); });
+      return;
+    }
+    if (navigator.canShare && /Android|iPhone|iPad/i.test(navigator.userAgent)) {
+      try {
+        var f = new File([blob], nombre, { type: tipo });
+        if (navigator.canShare({ files: [f] })) {
+          navigator.share({ files: [f], title: nombre }).then(function () { ok('Copia enviada a donde has elegido'); })
+            .catch(function (e) { if (e && e.name === 'AbortError') toast('No se ha guardado'); else descargar(); });
+          return;
+        }
+      } catch (e) { /* sigue con la descarga */ }
+    }
+    descargar();
+  }
   function copia() {
-    Datos.guardarMeta({ ultimaCopia: ahora(), copiaRecomendada: false });
-    if (descargarArchivo(nombreCopia(), JSON.stringify(Datos.exportar(), null, 1), 'application/json', true)) toast('Copia guardada');
-    if (/^#\/(panel|mas)/.test(location.hash)) render();
+    guardarComo(nombreCopia(), JSON.stringify(Datos.exportar(), null, 1), 'application/json', 'Copia de Menús', '.json', function (msg) {
+      Datos.guardarMeta({ ultimaCopia: ahora(), copiaRecomendada: false });
+      toast(msg);
+      if (/^#\/(panel|mas)/.test(location.hash)) render();
+    });
   }
   function leerArchivo(fn) {
     var inp = $('#archivo');
@@ -3419,7 +3667,7 @@
     },
     menuAnadir: function (curso, pid) { if (!pid || !borradorMenu) return; (borradorMenu.platos[curso] = borradorMenu.platos[curso] || []).push(pid); vMenuForm(borradorMenu.id); },
     menuQuitar: function (curso, n) { if (!borradorMenu) return; borradorMenu.platos[curso].splice(n, 1); vMenuForm(borradorMenu.id); },
-    cancelarMenu: function () { borradorMenu = null; ir('/menus'); },
+    cancelarMenu: function () { borradorMenu = null; volver('/menus'); },
     guardarMenuForm: function () {
       var b = borradorMenu; if (!b) return;
       if (!b.nombre.trim()) { var x = $('#mErr'); x.textContent = 'Escribe el nombre del menú.'; x.hidden = false; return; }
@@ -3429,7 +3677,7 @@
       reg.nombre = b.nombre.trim(); reg.modalidad = b.modalidad; reg.platos = clonar(b.platos);
       var g = Datos.poner('menus', reg);
       estado.arbolMenus = { n1: reg.modalidad || '', serv: g.id };
-      borradorMenu = null; toast('Menú guardado'); ir('/menus');
+      borradorMenu = null; toast('Menú guardado'); volver('/menus');
     },
     duplicarMenu: function (mid) {
       var m = Datos.uno('menus', mid); if (!m) return;
@@ -3615,7 +3863,7 @@
       btn.disabled = true; x.hidden = true;
       Datos.guardarPersona(d).then(function () {
         toast('Persona guardada');
-        ir('/personas');
+        volver('/personas');
       }, function (e) {
         btn.disabled = false;
         x.textContent = e.red ? 'Sin conexión: no se ha guardado. Inténtalo con conexión.' : (e.message || 'No se ha podido guardar.');
@@ -3819,7 +4067,7 @@
       var u = usosPlato(id);
       if (u) { modal('No se puede eliminar', '<p>Este plato está en ' + plural(u, 'servicio', 'servicios') + '. Quítalo antes de los menús.</p><button class="btn ancho" onclick="A.cerrar()">Entendido</button>'); return; }
       var p = Datos.uno('platos', id);
-      confirmar('Se eliminará el plato «' + p.nombre + '».', 'Eliminar', function () { Datos.borrar('platos', id); ir('/platos'); }, true);
+      confirmar('Se eliminará el plato «' + p.nombre + '».', 'Eliminar', function () { Datos.borrar('platos', id); volver('/platos'); }, true);
     },
     cantIng: function (k, v) { borradorPlato.ingredientes[k].cant = parseFloat(String(v).replace(',', '.')) || 0; },
     quitarIng: function (k) { borradorPlato.ingredientes.splice(k, 1); render(); },
@@ -3834,7 +4082,7 @@
     },
     borrarIng: function (id) {
       confirmar('Se eliminará el ingrediente.', 'Eliminar', function () {
-        Datos.borrar('ingredientes', id); A._ing = null; ir('/ingredientes');
+        Datos.borrar('ingredientes', id); A._ing = null; volver('/ingredientes');
       }, true);
     },
     compra: function (eid, k, campo, v) {
@@ -4076,6 +4324,7 @@
       $$('#menu button').forEach(function (b) {
         b.onclick = function () {
           if (b.dataset.ir === 'platos') borradorPlato = null;
+          estado.pilaReset = true;
           ir('/' + b.dataset.ir);
         };
       });
