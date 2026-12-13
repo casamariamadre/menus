@@ -2217,8 +2217,8 @@
     }).join('') : '<p class="sub">Sin ingredientes.</p>') + '</div>';
     if (p.notas) html += '<div class="tarjeta fina"><b>Notas</b><div class="sub">' + esc(p.notas) + '</div></div>';
     html += '<div class="sub" style="margin-bottom:12px">' + esc(ultimaVez(p.id).txt) + ' · Margen de compra: ' + (p.margen != null ? p.margen : margenGen) + ' %' + (p.margen != null ? ' (propio)' : ' (general)') + ' · Receta: próximamente</div>';
-    if (p.estado !== 'aprobado') html += '<button class="btn ok ancho" onclick="A.aprobar(\'' + jsq(p.id) + '\')">✓ Aprobar</button>';
-    html += '<div class="fila-btns">' + (p.estado !== 'corregir' ? '<button class="btn sec" onclick="A.pedirCorreccion(\'' + jsq(p.id) + '\')">Pedir corrección</button>' : '') +
+    if (p.estado !== 'aprobado' && esGestoraTurnos()) html += '<button class="btn ok ancho" onclick="A.aprobar(\'' + jsq(p.id) + '\')">✓ Aprobar</button>';
+    html += '<div class="fila-btns">' + (p.estado !== 'corregir' && esGestoraTurnos() ? '<button class="btn sec" onclick="A.pedirCorreccion(\'' + jsq(p.id) + '\')">Pedir corrección</button>' : '') +
       '<button class="btn sec" onclick="A.editarPlato(\'' + jsq(p.id) + '\')">Editar</button></div>' +
       '<div class="fila-btns"><button class="btn borde" onclick="A.duplicar(\'' + jsq(p.id) + '\')">Duplicar (para variante)</button>' +
       '<button class="btn peligro" onclick="A.borrarPlato(\'' + jsq(p.id) + '\')">Eliminar</button></div>';
@@ -4039,7 +4039,7 @@
       ['Alergias', 'Llegan de la app de gestión siempre anónimas (A, B, C…), sin nombres. Si hace falta añadir alguna en cocina, puedes apuntarla a mano en la ficha del evento.'],
       ['Ingredientes', 'Compras → Ingredientes: nombre, unidad, presentación de compra (lata de 3 kg…), sección y alérgenos. Un producto comercial (merluza empanada congelada) es un solo ingrediente con los alérgenos de su etiqueta.'],
       ['Platos', 'Platos → + Nuevo plato: nombre, tipo, familia y sus ingredientes con la cantidad para una persona. Los alérgenos salen solos. Queda pendiente de aprobar.'],
-      ['Aprobar', 'El jefe de cocina abre el plato (aviso en el Panel) → Aprobar o Pedir corrección. Solo los aprobados se pueden poner en un menú.'],
+      ['Aprobar', 'La supervisora o administración abre el plato (aviso en el Panel) → Aprobar o Pedir corrección (las cocineras no pueden). Solo los aprobados se pueden poner en un menú.'],
       ['Asignar el menú', 'Evento → Por días → toca la comida o cena → modalidad → + Elegir primero, segundo y postre. En «Lista» se cambia todo rápido; en «Por familias» se revisa el equilibrio.'],
       ['Raciones especiales', 'En el servicio mira las alergias de A, B, C. Si alguien no puede comer algo → + Ración especial → elige su plato. Si cambias un plato, la app te pedirá revisarlas.'],
       ['Cartel de la puerta', 'Evento → Cartel para la puerta → Personalizar (textos, notas, color, tamaño) → Imprimir / Guardar PDF.'],
@@ -4381,12 +4381,13 @@
     tipoEleg: function (t) { filtroElegir.tipo = t; render(); },
     elegido: elegido,
     aprobar: function (id) {
+      if (!esGestoraTurnos()) { toast('Solo la supervisora y administración aprueban platos.'); return; }  // 0.5.17
       var p = Datos.uno('platos', id);
       p.estado = 'aprobado'; p.comentario = '';
       Datos.poner('platos', p);
       recomendarCopia(); render(); toast('Plato aprobado');
     },
-    pedirCorreccion: pedirCorreccion,
+    pedirCorreccion: function (id) { if (!esGestoraTurnos()) { toast('Solo la supervisora y administración piden correcciones.'); return; } pedirCorreccion(id); },
     editarPlato: function (id) { borradorPlato = null; ir('/plato-editar/' + id); },
     duplicar: function (id) {
       var p = Datos.uno('platos', id), n = clonar(p);
