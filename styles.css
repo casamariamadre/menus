@@ -384,7 +384,7 @@ body[data-vista="calendario"] .cal-solo .semana { flex: 1 0 auto; min-height: 48
 body[data-vista="entrar"] .barra .icono#btnAtras { display: none; }
 .entrar { max-width: 420px; margin: 18px auto 0; }
 .entrar-cab { display: flex; align-items: center; gap: 14px; margin: 6px 4px 16px; }
-.entrar-logo { width: 64px; height: 64px; object-fit: contain; }
+.entrar-logo { height: 52px; width: auto; max-width: 52%; object-fit: contain; flex: none; }   /* 0.5.14: a la altura del título */
 .entrar-tit { display: flex; flex-direction: column; }
 .entrar-tit b { font-size: 22px; color: var(--pri); }
 .entrar-pie { text-align: center; margin-top: 14px; }
@@ -617,3 +617,18 @@ body.reducida #btnRecargar { display: inline-flex; }
   .cuadrante { padding: 10mm 12mm; gap: 8px; }
   .cq-bloque, .cq-chip { -webkit-print-color-adjust: exact; print-color-adjust: exact; break-inside: avoid; }
 }
+
+/* ---------- 0.5.14: cuadrante en árbol, nombre corto, importar ingredientes ---------- */
+.solo-imprimir { display: none; }
+@media print { .solo-imprimir { display: block !important; } }
+.cq-arbol { margin-top: 4px; }
+.cq-rama { padding: 8px 4px 10px 30px; }
+.cq-chip .cq-ev { font-size: 11px; font-weight: 600; opacity: .85; }
+.nombre-gestor { margin: 2px 0 4px; }
+.nombre-gestor .enlace { font-size: 13px; padding: 0; margin-left: 4px; }
+.imp-res { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.imp-res .etiqueta.ok { background: #E7F3EA; color: #24603A; }
+.imp-res .etiqueta.peligro { background: #FBE9E7; color: var(--error); }
+.imp-lista { max-height: 34vh; overflow: auto; font-size: 14px; display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--linea); border-radius: 10px; padding: 8px 10px; }
+a.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+.no-imprimir .cq-leyenda { margin-top: 10px; }
