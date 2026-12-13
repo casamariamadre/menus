@@ -574,3 +574,7 @@ button.hito { font-family: inherit; font-size: 12px; line-height: 1.3; color: in
 /* ---------- 0.5.11: para qué plato es cada línea de la compra ---------- */
 .para-platos { font-size: 12px; color: var(--texto-2); margin-top: 2px; line-height: 1.35; }
 @media print { .para-platos { display: none; } }
+/* ---------- 0.5.12: aviso de cambios del gestor ---------- */
+.avisos-gestor .lista-cambios { max-height: 55vh; overflow: auto; margin: 8px 0; border: 1.5px solid var(--linea); border-radius: 10px; padding: 8px 10px; background: #fff; }
+.avisos-gestor .cambio-ev + .cambio-ev { border-top: 1px solid var(--linea); margin-top: 6px; padding-top: 6px; }
+.avisos-gestor ul { margin: 4px 0 0; padding-left: 18px; font-size: 14px; }

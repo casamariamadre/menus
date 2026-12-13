@@ -312,31 +312,77 @@
   }
 
   /** Crea las comidas y cenas desde e.servicios si existen (ignorando desayunos en A1), o con la regla por fechas si no hay e.servicios. */
-  function generarServicios(e) {
-    if (!eventoConMenu(e)) return false;
-    var existentesEvento = Datos.listaTodo('servicios').filter(function (s) { return s.evento === e.id; });
-    if (Array.isArray(e.servicios) && e.servicios.length) {
-      var cambio = false;
-      e.servicios.forEach(function (gs) {
-        if (gs.servicio !== 'comida' && gs.servicio !== 'cena') return;
-        var sid = idServicio(e.id, gs.fecha, gs.servicio);
-        if (!porId(existentesEvento, sid)) {
-          crearServicio(e.id, gs.fecha, gs.servicio);
-          cambio = true;
+  // 0.5.12: EL GESTOR MANDA. Solo hay comida o cena si el gestor la tiene apuntada con alguna persona.
+  // Lo que el gestor ya no pide se quita (borrado recuperable: si vuelve, reaparece con su menú).
+  function personasGs(gs) { return (Number(gs.adultos) || 0) + (Number(gs.ninos58) || 0) + (Number(gs.ninos04) || 0); }
+  function pideGestor(e) {
+    if (!eventoConMenu(e)) return [];
+    return (e.servicios || []).filter(function (gs) { return (gs.servicio === 'comida' || gs.servicio === 'cena') && personasGs(gs) > 0; });
+  }
+  function puedoSincronizar() { return !HOJA || yoTurnos().papel !== 'pinche'; }
+  function sincronizarGestor() {
+    if (!puedoSincronizar()) return;
+    var hoy = hoyT(), foto = Datos.ajuste('meta.gestorFoto') || {}, fotoCambia = false, nuevos = [];
+    if (typeof foto !== 'object' || Array.isArray(foto)) foto = {};
+    Datos.lista('eventos').forEach(function (e) {
+      if (e.salida < hoy || eventoBloqueado(e)) return;
+      var pide = pideGestor(e), vivos = serviciosDe(e.id), lineas = [];
+      var dS = function (fecha, turno) { return turnoN(turno).toLowerCase() + ' del ' + fechaCorta(fecha); };
+      pide.forEach(function (gs) {
+        var sid = idServicio(e.id, gs.fecha, gs.servicio), s = porId(vivos, sid);
+        if (!s) {
+          s = crearServicio(e.id, gs.fecha, gs.servicio);
+          lineas.push('Añadida la ' + dS(gs.fecha, gs.servicio) + (servicioVacio(s) ? '' : ' (recupera su menú)'));
         }
+        var rac = racionesServicio(s);
+        if (foto[sid] != null && foto[sid] !== rac) lineas.push(cap(dS(gs.fecha, gs.servicio)) + ': ' + num(foto[sid]) + ' → ' + num(rac) + ' raciones');
+        if (foto[sid] !== rac) { foto[sid] = rac; fotoCambia = true; }
       });
-      return cambio;
+      vivos.forEach(function (s) {
+        if (s.turno !== 'comida' && s.turno !== 'cena') return;
+        if (s.fecha < hoy) return;                                   // lo ya servido no se toca
+        if (pide.some(function (gs) { return gs.fecha === s.fecha && gs.servicio === s.turno; })) return;
+        var pl = platosServicio(s).map(function (x) { return nombrePlato(x.id); });
+        Datos.borrar('servicios', s.id);
+        if (foto.hasOwnProperty(s.id)) { delete foto[s.id]; fotoCambia = true; }
+        lineas.push('Quitada la ' + dS(s.fecha, s.turno) + (pl.length ? ' (tenía menú: ' + pl.join(', ') + ')' : ''));
+      });
+      if (lineas.length) nuevos.push({ ev: e.id, grupo: e.grupo, lineas: lineas });
+    });
+    if (nuevos.length) {
+      var log = Datos.ajuste('meta.avisosGestor');
+      if (!Array.isArray(log)) log = [];
+      log = log.concat([{ n: Date.now(), t: ahora(), por: yoTurnos().nombre, eventos: nuevos }]).slice(-30);
+      Datos.ponerAjuste('meta.avisosGestor', log);
     }
-    if (existentesEvento.length) return false;
-    if (tipoEv(e) === 'Día / sala') return false;     // 0.5.6: Día / sala solo tiene las comidas que mande el gestor
-    var dias = difDias(e.entrada, e.salida);
-    for (var i = 0; i <= dias; i++) {
-      var f = sumaDias(e.entrada, i);
-      if (dias === 0) { crearServicio(e.id, f, 'comida'); continue; }
-      if (i > 0) crearServicio(e.id, f, 'comida');
-      if (i < dias) crearServicio(e.id, f, 'cena');
-    }
-    return true;
+    if (fotoCambia) Datos.ponerAjuste('meta.gestorFoto', foto);
+  }
+  function avisosGestorPendientes() {
+    var log = Datos.ajuste('meta.avisosGestor'), visto = Number(Datos.ajuste('meta.gestorVisto.' + yoTurnos().id)) || 0;
+    return Array.isArray(log) ? log.filter(function (x) { return x.n > visto; }) : [];
+  }
+  function mostrarAvisosGestor() {
+    if (HOJA && !Datos.haySesion()) return;
+    if (!$('#modal').hidden) return;
+    var l = avisosGestorPendientes(); if (!l.length) return;
+    var porEv = {}, orden = [];
+    l.forEach(function (x) { (x.eventos || []).forEach(function (ev) {
+      if (!porEv[ev.ev]) { porEv[ev.ev] = { grupo: ev.grupo, lineas: [] }; orden.push(ev.ev); }
+      porEv[ev.ev].lineas = porEv[ev.ev].lineas.concat(ev.lineas || []);
+    }); });
+    var m = $('#modal');
+    m.innerHTML = '<div class="modal-caja avisos-gestor" role="alertdialog" aria-modal="true"><h2><span>Cambios del gestor</span></h2>' +
+      '<p class="sub">Menús se ha puesto al día con lo que tiene apuntado la app de gestión:</p><div class="lista-cambios">' +
+      orden.map(function (k) { var x = porEv[k]; return '<div class="cambio-ev"><b>' + esc(x.grupo) + '</b><ul>' + x.lineas.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></div>'; }).join('') +
+      '</div><p class="sub peq">La lista de la compra se recalcula sola: revisa los pedidos ya hechos.</p>' +
+      '<button class="btn ancho" id="agOk">Enterados</button></div>';
+    m.hidden = false;
+    m.onclick = null;                                               // solo se cierra con «Enterados»
+    $('#agOk').onclick = function () {
+      var max = l.reduce(function (a, x) { return Math.max(a, x.n); }, 0);
+      Datos.ponerAjuste('meta.gestorVisto.' + yoTurnos().id, max);
+      cerrar(); render();
+    };
   }
 
   function crearServicio(eid, fecha, turno) {
@@ -403,6 +449,7 @@
   }
 
   function revisarEventos() {
+    sincronizarGestor();
     Datos.lista('eventos').forEach(function (e) {
       // Modo hoja: la primera vez que se ve un evento próximo se apunta su «visto» (se guarda en Estado del evento).
       if (HOJA && !e.visto && e.salida >= hoyT()) {
@@ -412,7 +459,6 @@
       // Modo hoja: los eventos cerrados solo admiten la foto fija (el puente rechaza crear servicios o comensales).
       if (!(HOJA && eventoBloqueado(e))) {
         sincronizarComensales(e);
-        generarServicios(e);
       }
       if (eventoBloqueado(e)) {
         serviciosDe(e.id).forEach(function (s) {
@@ -611,6 +657,7 @@
         default: ir('/panel');
       }
       pintarBadgeTurnos();
+      setTimeout(mostrarAvisosGestor, 0);
     } catch (err) {
       console.error(err);
       pintar('<div class="tarjeta"><b>Algo ha fallado en esta pantalla.</b><p class="sub">' + esc(err.message) +
@@ -666,8 +713,7 @@
       var noAprob = platosServicio(s).filter(function (x) { var p = plato(x.id); return !p || p.borrado || p.estado !== 'aprobado'; });
       if (noAprob.length) items = items.concat([{ txt: e.grupo + ', ' + fechaCorta(s.fecha) + ': hay platos no aprobados en el menú', acc: "A.ir('/servicio/" + jsq(s.id) + "')" }]);
     });
-    var sobr = (!HOJA || esGestoraTurnos()) ? comidasSobrantes() : [];
-    if (sobr.length) items = items.concat([{ txt: plural(sobr.length, 'comida de Día / sala que el gestor no pide', 'comidas de Día / sala que el gestor no pide') + ': revisar y quitar', acc: 'A.revisarSobrantes()', fuerte: true }]);
+
     Datos.lista('ingredientes').forEach(function (i) {
       if (i.revisar) items = items.concat([{ txt: 'Revisa la etiqueta de «' + i.nombre + '» (alérgenos del producto comercial)', acc: "A.ir('/ingrediente/" + jsq(i.id) + "')" }]);
     });
@@ -1164,6 +1210,7 @@
     if (cam.length) html += '<div class="avisos"><b>⚠︎ Ha cambiado en gestión:</b> ' + esc(cam.join(' · ')) +
       '<div class="sub peq" style="color:inherit">Revisa los servicios y las raciones.</div><button class="btn mini" style="margin-top:6px" onclick="A.vistoEvento(\'' + jsq(e.id) + '\')">Entendido</button></div>';
     if (eventoCancelado(e)) html += '<div class="avisos">Este evento está <b>cancelado</b> en gestión. No hace falta preparar menús.</div>';
+    else if (eventoConMenu(e) && !eventoPasado(e) && !pideGestor(e).length) html += '<div class="avisos gris"><b>Sin comidas en el gestor.</b> Este evento no tiene comidas ni cenas apuntadas en la app de gestión. Cuando se apunten, aparecerán aquí solas.</div>';
     if (bloq) html += '<div class="avisos gris">' + SVG.candado + ' Evento cerrado: solo consulta. Se muestra lo que se sirvió tal como quedó.</div>';
     else if (eventoPasado(e)) html += '<div class="avisos">Este evento terminó el ' + fechaCorta(e.salida) + '. Hasta el ' + fechaCorta(sumaDias(e.salida, margenBloqueoDias())) + ' puedes corregir lo que se sirvió de verdad; después se cierra.</div>';
 
@@ -1185,7 +1232,7 @@
       '<button class="' + (estado.vistaPlatosEv === 'familias' ? 'activo' : '') + '" onclick="A.vistaPlatosEv(\'familias\')">Por familias</button></div>';
     html += estado.vistaPlatosEv === 'familias' ? vistaFamilias(e) : vistaDias(e);
 
-    if (!bloq) html += '<button class="enlace" onclick="A.nuevoServicio(\'' + jsq(e.id) + '\')">+ Añadir comida o cena</button>';
+    if (!bloq) html += '<p class="sub peq" style="margin:6px 2px">Las comidas y cenas salen de la app de gestión: para añadir o quitar una, se cambia allí.</p>';
     html += '<div class="fila-btns"><button class="btn" onclick="A.ir(\'/cartel/' + jsq(e.id) + '\')">Cartel para la puerta</button>' +
       '<button class="btn sec" onclick="A.ir(\'/compras/' + jsq(e.id) + '\')">Lista de la compra</button>' +
       '<button class="btn sec" onclick="A.ir(\'/hoja/' + jsq(e.id) + '\')">Hoja de cocina</button></div>';
