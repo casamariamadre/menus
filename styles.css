@@ -660,13 +660,13 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; justif
 .hn-arr .hn-t td { height: 9mm !important; }
 .hn-pie { margin-top: auto; border-top: 2px solid #3A302B; padding-top: 3mm; display: flex; flex-direction: column; gap: 3mm; font-size: 11pt; }
 .hn-dos { display: flex; justify-content: space-between; }
-.pasar-nec { display: flex; gap: 8px; align-items: center; }
-.pasar-nec .izq { flex: 1; }
-.pasar-nec .entrada.peq { width: 130px; flex: none; }
-.pasar-nec .entrada:not(.peq) { flex: 1; }
 @media print {
   body.modo-hoja main:has(.hn-vista) { padding: 0 !important; }
   .hn-pag { box-shadow: none; margin: 0; width: 210mm; height: 297mm; min-height: 0; padding: 9mm 12mm; break-after: page; page-break-after: always; overflow: hidden; }
   .hn-pag:last-child { break-after: auto; page-break-after: auto; }
   .hn-sec, .hn-st, .hn-instr { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ---------- 0.5.16: desayuno estándar ---------- */
+.des-fila .der { display: flex; align-items: center; gap: 6px; }
+.des-fila .entrada.peq { width: 90px; min-height: 36px; padding: 6px 8px; }

@@ -543,6 +543,18 @@
       platosServicio(s).forEach(function (x) { suma(x.id, n, false); });
       (s.especiales || []).forEach(function (es) { (es.platos || []).forEach(function (pid) { suma(pid, 1, true); }); });
     });
+    // 0.5.16: desayuno estándar (cantidad por persona × personas que desayunan cada día según el gestor)
+    var des = desayunosEv(evento(eid)), est = des.length ? desayunoEst() : [];
+    if (est.length) {
+      var pers = des.reduce(function (t, d) { return t + d.personas; }, 0), marg = 1 + (margenGen || 0) / 100;
+      est.forEach(function (x) {
+        if (!(Number(x.cant) > 0)) return;
+        var t = tot[x.ing] = tot[x.ing] || { total: 0, especial: false, platos: [] };
+        var q = Number(x.cant) * pers * marg;
+        t.total += q; t.desayuno = (t.desayuno || 0) + q;
+        t.platos.push({ k: 'desayuno', nombre: 'Desayuno estándar (' + plural(des.length, 'día', 'días') + ', ' + pers + ' desayunos)', esp: false, veces: 1 });
+      });
+    }
     return tot;
   }
 
@@ -697,7 +709,7 @@
         case 'necesidades': marcarMenu('mas'); vNecesidades(a); break;
         case 'necesidades-imprimir': marcarMenu('mas'); vNecesidadesImprimir(a); break;
         case 'necesidades-hoja': marcarMenu('mas'); vHojaNecesidades(a); break;
-        case 'necesidades-pasar': marcarMenu('mas'); vPasarHojaNec(a); break;
+        case 'desayuno': marcarMenu('mas'); vDesayuno(); break;
         default: ir('/panel');
       }
       pintarBadgeTurnos();
@@ -1243,7 +1255,7 @@
     var html = '<div class="semana-nec"><button class="btn mini borde" onclick="A.ir(\'/necesidades/' + sumaDias(lunes, -7) + '\')" aria-label="Semana anterior">‹</button>' +
       '<b>Semana del ' + fechaCorta(lunes) + ' al ' + fechaCorta(dom) + '</b>' +
       '<button class="btn mini borde" onclick="A.ir(\'/necesidades/' + sumaDias(lunes, 7) + '\')" aria-label="Semana siguiente">›</button></div>' +
-      '<div class="btns-arriba"><button class="btn" onclick="A.ir(\'/necesidades-pasar/' + lunes + '\')">Pasar la hoja</button><button class="btn borde" onclick="A.ir(\'/necesidades-hoja/' + lunes + '\')">Hoja para las hermanas</button><button class="btn borde" onclick="A.ir(\'/necesidades-imprimir/' + lunes + '\')">Imprimir lo que falta</button><button class="btn borde" onclick="A.entregaNec()">Entrega del papel</button></div>' +
+      '<div class="btns-arriba"><button class="btn" onclick="A.ir(\'/necesidades-hoja/' + lunes + '\')">Imprimir hoja de necesidades</button><button class="btn borde" onclick="A.ir(\'/necesidades-imprimir/' + lunes + '\')">Imprimir lo que falta</button><button class="btn borde" onclick="A.entregaNec()">Entrega del papel</button></div>' +
       '<p class="sub peq">Solo lo que <b>falta</b> esta semana (desayunos, droguería, habitaciones, comedor…). Los artículos son los ingredientes del catálogo: si no está, créalo con su categoría.</p>' +
       '<input class="entrada" id="necBus" placeholder="Añadir lo que falta: buscar artículo…" autocomplete="off"><div id="necRes" class="lista-bus"></div>';
     if (!ls.length) html += '<div class="vacio">Esta semana no se ha apuntado nada.</div>';
@@ -1299,7 +1311,7 @@
     pintar(html + '</div>');
   }
 
-  // ===== 0.5.15 · Hoja de necesidades en papel (para las hermanas) y «Pasar la hoja» =====
+  // ===== 0.5.15 · Hoja de necesidades en papel (para entregar en mano a las hermanas) =====
   var HOJA_NEC = [{ id: 'desayunos', n: 'Desayunos' }, { id: 'cocina', n: 'Cocina y comedor' }, { id: 'drogueria', n: 'Droguería y baños' }, { id: 'habitaciones', n: 'Habitaciones y salas' }];
   function nomHojaNec(id) { var x = HOJA_NEC.filter(function (h) { return h.id === id; })[0]; return x ? x.n : ''; }
   function idHojaNec(t) { var k = norm(t); if (!k || k === 'no' || k === '(no sale)' || k === 'no sale') return ''; var x = HOJA_NEC.filter(function (h) { return norm(h.n) === k || h.id === k || norm(h.n).split(' ')[0] === k; })[0]; return x ? x.id : null; }
@@ -1313,7 +1325,7 @@
   function vHojaNecesidades(l) {
     if (!esAdmin()) { ir('/mas'); return; }
     var lunes = lunesDe(l && /^\d{4}-\d{2}-\d{2}$/.test(l) ? l : hoyT()), ent = entregaNec();
-    titulo('Hoja para las hermanas', '/necesidades/' + lunes);
+    titulo('Hoja de necesidades', '/necesidades/' + lunes);
     document.body.classList.add('modo-hoja');
     var secs = {}; HOJA_NEC.forEach(function (h) { secs[h.id] = articulosNec(h.id); });
     var alerg = false;
@@ -1351,51 +1363,45 @@
     pintar(html);
     if (alerg) $('#hnNota').textContent = '* Para personas con alergia (sin gluten, sin lactosa).';
   }
-  function vPasarHojaNec(l) {
+  // ===== 0.5.16 · Desayuno estándar (cantidad por persona y día; solo cuenta en la compra y en el coste) =====
+  function desayunoEst() { var v = Datos.ajuste('desayuno.estandar'); return Array.isArray(v) ? v.filter(function (x) { return x && x.ing && ingrediente(x.ing); }) : []; }
+  function costeProp(i, cant) { return i && i.precio > 0 && i.cantPres > 0 ? i.precio * cant / i.cantPres : null; }
+  function costeDesayunoPersona() {
+    var t = 0, faltan = 0; desayunoEst().forEach(function (x) { var c = costeProp(ingrediente(x.ing), Number(x.cant) || 0); if (c == null) faltan++; else t += c; });
+    return { coste: t, faltan: faltan };
+  }
+  function desayunoTexto() {
+    var l = desayunoEst(); if (!l.length) return 'Sin configurar: lo que lleva cada desayuno por persona';
+    var c = costeDesayunoPersona();
+    return plural(l.length, 'artículo', 'artículos') + (c.coste ? ' · ≈ ' + euros(c.coste) + ' por persona' + (c.faltan ? ' (' + c.faltan + ' sin precio)' : '') : '');
+  }
+  /** Desayunos de un evento según el gestor: [{ fecha, personas }]. Solo eventos con comidas (no bloqueos ni cancelados). */
+  function desayunosEv(e) {
+    if (!e || !eventoConMenu(e)) return [];
+    return (e.servicios || []).filter(function (gs) { return gs.servicio === 'desayuno' && personasGs(gs) > 0; }).map(function (gs) { return { fecha: gs.fecha, personas: personasGs(gs) }; });
+  }
+  function vDesayuno() {
     if (!esAdmin()) { ir('/mas'); return; }
-    var lunes = lunesDe(l && /^\d{4}-\d{2}-\d{2}$/.test(l) ? l : hoyT()), ev = evNec(lunes);
-    titulo('Pasar la hoja', '/necesidades/' + lunes);
-    var ya = {}; lineasNec(lunes).forEach(function (x) { ya[x.c.ing] = x.c; });
-    var html = '<p class="sub"><b>Semana del ' + fechaCorta(lunes) + ' al ' + fechaCorta(sumaDias(lunes, 6)) + '.</b> Mismo orden que el papel: marca lo que falta y escribe cuántos (al escribir se marca solo). Los arreglos no se pasan aquí: van a Tareas.</p>';
-    HOJA_NEC.forEach(function (h) {
-      var lst = articulosNec(h.id); if (!lst.length) return;
-      html += '<h3>' + esc(h.n) + '</h3><div class="tarjeta fina">' + lst.map(function (i) {
-        var c = ya[i.id];
-        return '<div class="fila pasar-nec"><label class="izq"><input type="checkbox" data-ing="' + esc(i.id) + '" ' + (c ? 'checked ' : '') + (c && c.hecho ? 'disabled ' : '') + '> ' + esc(i.nombre) + (c && c.hecho ? ' <span class="sub peq">(comprado)</span>' : '') + '</label>' +
-          '<input class="entrada peq" data-cant="' + esc(i.id) + '" value="' + esc(c ? c.ajuste || '' : '') + '" placeholder="¿Cuántos?"' + (c && c.hecho ? ' disabled' : '') + '></div>';
-      }).join('') + '</div>';
-    });
-    html += '<h3>Otros</h3><div class="tarjeta fina">' + [0, 1, 2, 3, 4].map(function (k) {
-      return '<div class="fila pasar-nec"><input class="entrada" data-otro="' + k + '" list="pnLista" placeholder="Producto"><input class="entrada peq" data-otroc="' + k + '" placeholder="¿Cuántos?"></div>';
-    }).join('') + '</div><datalist id="pnLista">' + Datos.lista('ingredientes').map(function (i) { return '<option value="' + esc(i.nombre) + '">'; }).join('') + '</datalist>' +
-      '<div class="btns-arriba"><button class="btn" onclick="A.guardarPasarNec(\'' + lunes + '\')">Guardar</button><button class="btn borde" onclick="A.volver(\'/necesidades/' + lunes + '\')">Cancelar</button></div>';
+    titulo('Desayuno estándar', '/mas');
+    var l = desayunoEst(), c = costeDesayunoPersona();
+    var html = '<p class="sub">Lo que lleva <b>un desayuno por persona</b>. En la compra de cada evento se suma: cantidad × personas que desayunan cada día <b>según el gestor</b> (con el margen general). Cuenta para la compra y el coste; no tiene turnos ni sale en la hoja de cocina.</p>' +
+      '<input class="entrada" id="deBus" placeholder="Añadir artículo: buscar…" autocomplete="off"><div id="deRes" class="lista-bus"></div>';
+    if (!l.length) html += '<div class="vacio">Aún no hay nada. Añade leche, café, pan, mermelada…</div>';
+    else html += '<div class="tarjeta fina">' + l.map(function (x, k) {
+      var i = ingrediente(x.ing), cp = costeProp(i, Number(x.cant) || 0);
+      return '<div class="fila des-fila"><span class="izq"><b>' + esc(i.nombre) + '</b><br><span class="sub peq">' + (cp != null ? '≈ ' + euros(cp) + ' por persona' : 'sin precio en la ficha') + '</span></span>' +
+        '<span class="der"><input class="entrada peq" type="number" min="0" step="any" inputmode="decimal" value="' + (x.cant || '') + '" onchange="A.desCant(' + k + ',this.value)"> ' + esc(i.unidad) +
+        ' <button class="quitar" aria-label="Quitar" onclick="A.desQuitar(' + k + ')">' + SVG.x + '</button></span></div>';
+    }).join('') + '</div><p class="sub">Coste por persona y desayuno: <b>' + euros(c.coste) + '</b>' + (c.faltan ? ' (' + plural(c.faltan, 'artículo', 'artículos') + ' sin precio)' : '') + '.</p>';
     pintar(html);
-    $$('[data-cant]').forEach(function (inp) { inp.oninput = function () { var cb = $('[data-ing="' + inp.dataset.cant + '"]'); if (cb && this.value.trim()) cb.checked = true; }; });
-  }
-  function guardarPasarNec(lunes) {
-    var ev = evNec(lunes), ya = {}, n = 0, q = 0;
-    lineasNec(lunes).forEach(function (x) { ya[x.c.ing] = x.c; });
-    $$('[data-ing]').forEach(function (cb) {
-      var iid = cb.dataset.ing, c = ya[iid], cant = ($('[data-cant="' + iid + '"]') || {}).value || '';
-      if (c && c.hecho) return;
-      if (cb.checked) {
-        var r = c || { id: idCompra(ev, iid), evento: ev, ing: iid, despensa: '', hecho: false, marcaRecibida: '', nota: '' };
-        if (!c || (c.ajuste || '') !== cant.trim()) { r.ajuste = cant.trim(); r.pedir = true; Datos.poner('compras', r); }
-        n++;
-      } else if (c) { Datos.borrar('compras', c.id); q++; }
+    buscador('deBus', 'deRes', function () {
+      var ya = l.map(function (x) { return x.ing; });
+      return Datos.lista('ingredientes').filter(function (i) { return ya.indexOf(i.id) < 0; }).map(function (i) { return { id: i.id, nombre: i.nombre, sub: i.unidad, orden: i.hojaNec === 'desayunos' ? 0 : 1 }; });
+    }, function (iid) { desPoner(l.concat([{ ing: iid, cant: 0 }])); toast('Añadido: pon la cantidad por persona'); }, function (t) {
+      ingRapido(t, function (i) { desPoner(desayunoEst().concat([{ ing: i.id, cant: 0 }])); });
     });
-    [0, 1, 2, 3, 4].forEach(function (k) {
-      var nom = ($('[data-otro="' + k + '"]').value || '').replace(/\s+/g, ' ').trim(), cant = ($('[data-otroc="' + k + '"]').value || '').trim();
-      if (!nom) return;
-      var i = Datos.lista('ingredientes').filter(function (x) { return norm(x.nombre) === norm(nom); })[0];
-      if (!i) i = Datos.poner('ingredientes', { nombre: cap(nom), unidad: 'ud.', categoria: categorias().indexOf('Otros') >= 0 ? 'Otros' : categorias()[categorias().length - 1], alergenos: [], presentacion: '', cantPres: 0, congelado: false, seccion: '', marca: '', revEtiqueta: '', revisar: true });
-      var c = ya[i.id] || Datos.uno('compras', idCompra(ev, i.id));
-      var r = c || { id: idCompra(ev, i.id), evento: ev, ing: i.id, despensa: '', hecho: false, marcaRecibida: '', nota: '' };
-      r.ajuste = cant; r.pedir = true; Datos.poner('compras', r); n++;
-    });
-    toast('Hoja pasada: ' + plural(n, 'artículo', 'artículos') + (q ? ' · ' + q + ' quitados' : ''));
-    ir('/necesidades/' + lunes);
   }
+  function desPoner(l) { Datos.ponerAjuste('desayuno.estandar', l.map(function (x) { return { ing: x.ing, cant: Number(x.cant) || 0 }; })); render(); }
 
   // ===== 0.5.13 · Cuadrante de cobertura (Turnos) =====
   // 0.5.14: Cuadrante en árbol («Por evento | Por semana»), todo plegado y en acordeón. La versión plana es la que se imprime.
@@ -2669,7 +2675,10 @@
     var rev = ids.filter(function (k) { return lineaCompra(eid, k).despensa; }).length;
     var html = '<div class="tarjeta fina"><b>' + esc(nombreEv(e)) + '</b> · ' + rango(e) + ' · ' + e.personas + ' personas<div class="sub">' + serviciosDe(eid).length + ' servicios · margen ' + margenGen + ' % · ' + rev + ' de ' + ids.length + ' revisados en despensa' + (function () {
       var tot2 = 0, con = 0; ids.forEach(function (k) { var c = costeLinea(tot[k].total, ingrediente(k)); if (c != null) { tot2 += c; con++; } });
-      return con ? '<br>Coste estimado: <b>' + euros(tot2) + '</b>' + (con < ids.length ? ' (' + con + ' de ' + ids.length + ' con precio)' : '') : '';
+      var des = desayunosEv(e), cd = null;
+      if (des.length && desayunoEst().length) { var np = des.reduce(function (t, d) { return t + d.personas; }, 0); cd = costeDesayunoPersona().coste * np * (1 + (margenGen || 0) / 100); }
+      return (con ? '<br>Coste estimado: <b>' + euros(tot2) + '</b>' + (con < ids.length ? ' (' + con + ' de ' + ids.length + ' con precio)' : '') : '') +
+        (des.length ? '<br>Desayunos: ' + des.reduce(function (t, d) { return t + d.personas; }, 0) + ' en ' + plural(des.length, 'día', 'días') + (desayunoEst().length ? (cd ? ' · ≈ ' + euros(cd) : '') : ' · <b>desayuno estándar sin configurar</b>' + (esAdmin() ? ' (<a href="#/desayuno">configurar</a>)' : '')) : '');
     })() + '</div></div>';
     if (bloq) html += '<div class="avisos gris">' + SVG.candado + ' Evento cerrado: la compra solo se puede consultar.</div>';
     var vaciosC = serviciosDe(eid).filter(servicioVacio);
@@ -3041,6 +3050,8 @@
           filaAcc('A.importarIng()', 'Importar ingredientes (Excel)', 'Desde el modelo con desplegables: crea los nuevos y actualiza los que ya existen') +
           fila('/categorias', 'Categorías de ingredientes', categorias().length + ' categorías · añadir, renombrar, ordenar y unificar con las secciones antiguas') +
           fila('/plazos', 'Plazos de cada evento', 'Turnos ' + diasPlazo('turnos') + ' · Menú ' + diasPlazo('menu') + ' · Pedidos ' + diasPlazo('pedidos') + ' · Cierre ' + diasPlazo('cierre') + ' días antes') +
+          fila('/necesidades-hoja', 'Imprimir hoja de necesidades', 'Para entregar en mano a las hermanas (A4, dos caras)') +
+          fila('/desayuno', 'Desayuno estándar', desayunoTexto()) +
           fila('/necesidades', 'Necesidades de la casa', 'Lo que falta esta semana: desayunos, droguería, habitaciones…') +
           filaAcc('A.cambiarVistaReducida()', 'Vista reducida para cocineras y pinches', Datos.ajuste('vista.reducida') === false ? 'Desactivada: ven toda la app' : 'Activada: solo ven Calendario y Turnos (y consultan menús y hojas de cocina)') + '</div>';
       }
@@ -3394,7 +3405,8 @@
       $('#ncOk').onclick = function () { Datos.ponerAjuste('evento.alias.' + eid, $('#ncNom').value.trim()); cerrar(); toast('Nombre corto guardado'); render(); };
     },
     importarIng: function () { importarIng(); },
-    guardarPasarNec: function (l) { guardarPasarNec(l); },
+    desCant: function (k, v) { var l = desayunoEst(); if (!l[k]) return; l[k].cant = parseFloat(String(v).replace(',', '.')) || 0; desPoner(l); },
+    desQuitar: function (k) { var l = desayunoEst(); l.splice(k, 1); desPoner(l); },
     entregaNec: function () {
       var v = entregaNec();
       modal('Entrega del papel', '<p class="sub peq">Sale al pie de la hoja para las hermanas: «Entregar el lunes en … antes de las … h». Vacío = línea para escribir a mano.</p>' +
