@@ -696,6 +696,8 @@
         case 'plazos': marcarMenu('mas'); vPlazos(); break;
         case 'necesidades': marcarMenu('mas'); vNecesidades(a); break;
         case 'necesidades-imprimir': marcarMenu('mas'); vNecesidadesImprimir(a); break;
+        case 'necesidades-hoja': marcarMenu('mas'); vHojaNecesidades(a); break;
+        case 'necesidades-pasar': marcarMenu('mas'); vPasarHojaNec(a); break;
         default: ir('/panel');
       }
       pintarBadgeTurnos();
@@ -1241,7 +1243,7 @@
     var html = '<div class="semana-nec"><button class="btn mini borde" onclick="A.ir(\'/necesidades/' + sumaDias(lunes, -7) + '\')" aria-label="Semana anterior">‹</button>' +
       '<b>Semana del ' + fechaCorta(lunes) + ' al ' + fechaCorta(dom) + '</b>' +
       '<button class="btn mini borde" onclick="A.ir(\'/necesidades/' + sumaDias(lunes, 7) + '\')" aria-label="Semana siguiente">›</button></div>' +
-      '<div class="btns-arriba"><button class="btn borde" onclick="A.ir(\'/necesidades-imprimir/' + lunes + '\')">Imprimir</button></div>' +
+      '<div class="btns-arriba"><button class="btn" onclick="A.ir(\'/necesidades-pasar/' + lunes + '\')">Pasar la hoja</button><button class="btn borde" onclick="A.ir(\'/necesidades-hoja/' + lunes + '\')">Hoja para las hermanas</button><button class="btn borde" onclick="A.ir(\'/necesidades-imprimir/' + lunes + '\')">Imprimir lo que falta</button><button class="btn borde" onclick="A.entregaNec()">Entrega del papel</button></div>' +
       '<p class="sub peq">Solo lo que <b>falta</b> esta semana (desayunos, droguería, habitaciones, comedor…). Los artículos son los ingredientes del catálogo: si no está, créalo con su categoría.</p>' +
       '<input class="entrada" id="necBus" placeholder="Añadir lo que falta: buscar artículo…" autocomplete="off"><div id="necRes" class="lista-bus"></div>';
     if (!ls.length) html += '<div class="vacio">Esta semana no se ha apuntado nada.</div>';
@@ -1295,6 +1297,104 @@
     });
     if (cat) html += '</tbody></table>';
     pintar(html + '</div>');
+  }
+
+  // ===== 0.5.15 · Hoja de necesidades en papel (para las hermanas) y «Pasar la hoja» =====
+  var HOJA_NEC = [{ id: 'desayunos', n: 'Desayunos' }, { id: 'cocina', n: 'Cocina y comedor' }, { id: 'drogueria', n: 'Droguería y baños' }, { id: 'habitaciones', n: 'Habitaciones y salas' }];
+  function nomHojaNec(id) { var x = HOJA_NEC.filter(function (h) { return h.id === id; })[0]; return x ? x.n : ''; }
+  function idHojaNec(t) { var k = norm(t); if (!k || k === 'no' || k === '(no sale)' || k === 'no sale') return ''; var x = HOJA_NEC.filter(function (h) { return norm(h.n) === k || h.id === k || norm(h.n).split(' ')[0] === k; })[0]; return x ? x.id : null; }
+  function articulosNec(sec) {
+    return Datos.lista('ingredientes').filter(function (i) { return i.hojaNec === sec; }).sort(function (a, b) {
+      var oa = Number(a.ordenNec) || 9999, ob = Number(b.ordenNec) || 9999; return oa !== ob ? oa - ob : a.nombre.localeCompare(b.nombre, 'es');
+    });
+  }
+  function entregaNec() { var v = Datos.ajuste('necesidades.entrega'); return v && typeof v === 'object' ? v : {}; }
+  function fechaNum(t) { var d = fechaD(t); return ('0' + d.getDate()).slice(-2) + ' / ' + ('0' + (d.getMonth() + 1)).slice(-2) + ' / ' + d.getFullYear(); }
+  function vHojaNecesidades(l) {
+    if (!esAdmin()) { ir('/mas'); return; }
+    var lunes = lunesDe(l && /^\d{4}-\d{2}-\d{2}$/.test(l) ? l : hoyT()), ent = entregaNec();
+    titulo('Hoja para las hermanas', '/necesidades/' + lunes);
+    document.body.classList.add('modo-hoja');
+    var secs = {}; HOJA_NEC.forEach(function (h) { secs[h.id] = articulosNec(h.id); });
+    var alerg = false;
+    function tabla(id, n, lst, filasVacias) {
+      if (!lst.length && !filasVacias) return '';
+      var h = '<div class="hn-sec"><div class="hn-st">' + esc(n) + '</div><table class="hn-t"><thead><tr><th>Producto</th><th class="hn-f">Falta</th><th class="hn-q">¿Cuántos?</th></tr></thead><tbody>';
+      lst.forEach(function (i) { var sin = /\bsin (gluten|lactosa)\b/i.test(i.nombre); if (sin) alerg = true; h += '<tr><td>' + esc(i.nombre) + (sin ? ' *' : '') + '</td><td class="hn-f"><span class="hn-x"></span></td><td class="hn-q"><span class="hn-l"></span></td></tr>'; });
+      for (var k = 0; k < (filasVacias || 0); k++) h += '<tr><td><span class="hn-l"></span></td><td class="hn-f"><span class="hn-x"></span></td><td class="hn-q"><span class="hn-l"></span></td></tr>';
+      return h + '</tbody></table></div>';
+    }
+    var cab = function (cara) {
+      return '<div class="hn-cab"><div><div class="hn-tit">HOJA DE NECESIDADES' + (cara ? ' · cara 2' : '') + '</div><div class="hn-sub">Casa María Madre · se renueva cada lunes</div></div>' +
+        '<img class="hn-logo" src="icons/logo-casa-maria-madre.png" alt=""></div>';
+    };
+    var L = function (k) { return secs[k].length || 1; };
+    var f1 = Math.min(8.6, (229 - 16) / L('desayunos'), (229 - 16 - 25) / L('cocina')), f2 = Math.min(8.6, (174 - 32) / (secs.drogueria.length + 5), (174 - 16) / L('habitaciones'));
+    var st = function (f) { return ' style="--hnf:' + Math.max(4.2, f).toFixed(2) + 'mm' + (f < 6 ? ';font-size:9pt' : '') + '"'; };
+    var p1 = '<div class="hn-pag"' + st(f1) + '>' + cab(false) +
+      '<div class="hn-datos"><span>Semana del lunes: <b>' + fechaNum(lunes) + '</b></span><span>Rellena: <span class="hn-l hn-ancho"></span></span></div>' +
+      '<div class="hn-instr">Si <b>falta</b> algo, pon una <b>X</b> en la casilla y escribe <b>cuántos</b>. <span class="hn-x"></span> = falta</div>' +
+      '<div class="hn-cols"><div>' + tabla('desayunos', 'Desayunos', secs.desayunos) + '</div><div>' + tabla('cocina', 'Cocina y comedor', secs.cocina) +
+      '<p class="hn-nota" id="hnNota"></p><div class="hn-sigue">Sigue por detrás →</div></div></div></div>';
+    var p2 = '<div class="hn-pag"' + st(f2) + '>' + cab(true) +
+      '<div class="hn-cols"><div>' + tabla('drogueria', 'Droguería y baños', secs.drogueria) + tabla('otros', 'Otros', [], 5) + '</div><div>' + tabla('habitaciones', 'Habitaciones y salas', secs.habitaciones) + '</div></div>' +
+      '<div class="hn-sec hn-arr"><div class="hn-st">Arreglos: ¿qué está roto o no funciona?</div><table class="hn-t"><thead><tr><th>¿Qué está roto? (ejemplo: grifo que gotea)</th><th>¿Dónde? (ejemplo: habitación 12)</th></tr></thead><tbody>' +
+      '<tr><td><span class="hn-l"></span></td><td><span class="hn-l"></span></td></tr><tr><td><span class="hn-l"></span></td><td><span class="hn-l"></span></td></tr><tr><td><span class="hn-l"></span></td><td><span class="hn-l"></span></td></tr></tbody></table></div>' +
+      '<div class="hn-pie"><div>Entregar el <b>lunes</b> en ' + (ent.lugar ? '<b>' + esc(ent.lugar) + '</b>' : '<span class="hn-l hn-ancho"></span>') + ' antes de las ' + (ent.hora ? '<b>' + esc(ent.hora) + '</b>' : '<span class="hn-l hn-corto"></span>') + ' h</div>' +
+      '<div class="hn-dos"><span>Recibido por: <span class="hn-l hn-ancho"></span></span><span>Fecha: ___ / ___ / ______</span></div></div></div>';
+    var n = HOJA_NEC.reduce(function (t, h) { return t + secs[h.id].length; }, 0);
+    var html = '<div class="no-imprimir"><div class="semana-nec"><button class="btn mini borde" onclick="A.ir(\'/necesidades-hoja/' + sumaDias(lunes, -7) + '\')" aria-label="Semana anterior">‹</button><b>Semana del ' + fechaCorta(lunes) + '</b>' +
+      '<button class="btn mini borde" onclick="A.ir(\'/necesidades-hoja/' + sumaDias(lunes, 7) + '\')" aria-label="Semana siguiente">›</button></div>' +
+      '<div class="fila-btns" style="margin:0 0 10px"><button class="btn" onclick="A.imprimir()">Imprimir (A4, dos caras)</button><button class="btn borde" onclick="A.volver(\'/necesidades/' + lunes + '\')">Volver</button></div>' +
+      (n ? '' : '<div class="avisos">Ningún artículo está marcado para la hoja. En la ficha de cada ingrediente, «En la hoja de necesidades», elige su apartado (o impórtalos con el Excel).</div>') + '</div>' +
+      '<div class="hn-vista">' + p1 + p2 + '</div>';
+    pintar(html);
+    if (alerg) $('#hnNota').textContent = '* Para personas con alergia (sin gluten, sin lactosa).';
+  }
+  function vPasarHojaNec(l) {
+    if (!esAdmin()) { ir('/mas'); return; }
+    var lunes = lunesDe(l && /^\d{4}-\d{2}-\d{2}$/.test(l) ? l : hoyT()), ev = evNec(lunes);
+    titulo('Pasar la hoja', '/necesidades/' + lunes);
+    var ya = {}; lineasNec(lunes).forEach(function (x) { ya[x.c.ing] = x.c; });
+    var html = '<p class="sub"><b>Semana del ' + fechaCorta(lunes) + ' al ' + fechaCorta(sumaDias(lunes, 6)) + '.</b> Mismo orden que el papel: marca lo que falta y escribe cuántos (al escribir se marca solo). Los arreglos no se pasan aquí: van a Tareas.</p>';
+    HOJA_NEC.forEach(function (h) {
+      var lst = articulosNec(h.id); if (!lst.length) return;
+      html += '<h3>' + esc(h.n) + '</h3><div class="tarjeta fina">' + lst.map(function (i) {
+        var c = ya[i.id];
+        return '<div class="fila pasar-nec"><label class="izq"><input type="checkbox" data-ing="' + esc(i.id) + '" ' + (c ? 'checked ' : '') + (c && c.hecho ? 'disabled ' : '') + '> ' + esc(i.nombre) + (c && c.hecho ? ' <span class="sub peq">(comprado)</span>' : '') + '</label>' +
+          '<input class="entrada peq" data-cant="' + esc(i.id) + '" value="' + esc(c ? c.ajuste || '' : '') + '" placeholder="¿Cuántos?"' + (c && c.hecho ? ' disabled' : '') + '></div>';
+      }).join('') + '</div>';
+    });
+    html += '<h3>Otros</h3><div class="tarjeta fina">' + [0, 1, 2, 3, 4].map(function (k) {
+      return '<div class="fila pasar-nec"><input class="entrada" data-otro="' + k + '" list="pnLista" placeholder="Producto"><input class="entrada peq" data-otroc="' + k + '" placeholder="¿Cuántos?"></div>';
+    }).join('') + '</div><datalist id="pnLista">' + Datos.lista('ingredientes').map(function (i) { return '<option value="' + esc(i.nombre) + '">'; }).join('') + '</datalist>' +
+      '<div class="btns-arriba"><button class="btn" onclick="A.guardarPasarNec(\'' + lunes + '\')">Guardar</button><button class="btn borde" onclick="A.volver(\'/necesidades/' + lunes + '\')">Cancelar</button></div>';
+    pintar(html);
+    $$('[data-cant]').forEach(function (inp) { inp.oninput = function () { var cb = $('[data-ing="' + inp.dataset.cant + '"]'); if (cb && this.value.trim()) cb.checked = true; }; });
+  }
+  function guardarPasarNec(lunes) {
+    var ev = evNec(lunes), ya = {}, n = 0, q = 0;
+    lineasNec(lunes).forEach(function (x) { ya[x.c.ing] = x.c; });
+    $$('[data-ing]').forEach(function (cb) {
+      var iid = cb.dataset.ing, c = ya[iid], cant = ($('[data-cant="' + iid + '"]') || {}).value || '';
+      if (c && c.hecho) return;
+      if (cb.checked) {
+        var r = c || { id: idCompra(ev, iid), evento: ev, ing: iid, despensa: '', hecho: false, marcaRecibida: '', nota: '' };
+        if (!c || (c.ajuste || '') !== cant.trim()) { r.ajuste = cant.trim(); r.pedir = true; Datos.poner('compras', r); }
+        n++;
+      } else if (c) { Datos.borrar('compras', c.id); q++; }
+    });
+    [0, 1, 2, 3, 4].forEach(function (k) {
+      var nom = ($('[data-otro="' + k + '"]').value || '').replace(/\s+/g, ' ').trim(), cant = ($('[data-otroc="' + k + '"]').value || '').trim();
+      if (!nom) return;
+      var i = Datos.lista('ingredientes').filter(function (x) { return norm(x.nombre) === norm(nom); })[0];
+      if (!i) i = Datos.poner('ingredientes', { nombre: cap(nom), unidad: 'ud.', categoria: categorias().indexOf('Otros') >= 0 ? 'Otros' : categorias()[categorias().length - 1], alergenos: [], presentacion: '', cantPres: 0, congelado: false, seccion: '', marca: '', revEtiqueta: '', revisar: true });
+      var c = ya[i.id] || Datos.uno('compras', idCompra(ev, i.id));
+      var r = c || { id: idCompra(ev, i.id), evento: ev, ing: i.id, despensa: '', hecho: false, marcaRecibida: '', nota: '' };
+      r.ajuste = cant; r.pedir = true; Datos.poner('compras', r); n++;
+    });
+    toast('Hoja pasada: ' + plural(n, 'artículo', 'artículos') + (q ? ' · ' + q + ' quitados' : ''));
+    ir('/necesidades/' + lunes);
   }
 
   // ===== 0.5.13 · Cuadrante de cobertura (Turnos) =====
@@ -2327,7 +2427,7 @@
     var i = id === 'nuevo' ? null : Datos.uno('ingredientes', id);
     if (id !== 'nuevo' && !i) { ir('/ingredientes'); return; }
     titulo(i ? i.nombre : 'Nuevo ingrediente', '/ingredientes');
-    var campos = ['nombre', 'unidad', 'categoria', 'presentacion', 'cantPres', 'precio', 'precioFecha', 'congelado', 'seccion', 'marca', 'revEtiqueta'];
+    var campos = ['nombre', 'unidad', 'categoria', 'presentacion', 'cantPres', 'precio', 'precioFecha', 'congelado', 'seccion', 'marca', 'revEtiqueta', 'hojaNec'];
     var b, sel;
     if (A._ing && A._ing.id === id) { b = A._ing.b; sel = A._ing.sel; }
     else {
@@ -2356,6 +2456,7 @@
       '<div class="dos"><label class="campo"><span>Precio por presentación (€)</span><input class="entrada" type="number" min="0" step="0.01" inputmode="decimal" id="iPrecio" value="' + (b.precio || '') + '" placeholder="(opcional)"></label>' +
       '<div class="campo"><span>&nbsp;</span><p class="sub peq" style="margin:10px 0 0">' + (b.precioFecha ? 'Precio del ' + esc(fechaCorta(b.precioFecha)) + '.' : 'Se actualiza también al recibir un pedido.') + '</p></div></div>' +
       '<label class="check"><input type="checkbox" id="iCong" ' + (b.congelado ? 'checked' : '') + '> Congelado</label>' +
+      '<label class="campo"><span>En la hoja de necesidades</span><select class="entrada" id="iHojaNec"><option value="">(no sale)</option>' + HOJA_NEC.map(function (h) { return '<option value="' + h.id + '"' + (b.hojaNec === h.id ? ' selected' : '') + '>' + h.n + '</option>'; }).join('') + '</select></label>' +
       (b.revEtiqueta ? '<p class="sub peq">Etiqueta revisada el ' + esc(b.revEtiqueta) + '.</p>' : '') + '</div>';
     html += '<h3>Toca los alérgenos que contiene</h3>' + htmlProponerAl(A._ing, i) + selectorAl(sel, 'A.togAlIng') +
       '<button class="enlace" onclick="A.nuevoPropio(\'ing\')">+ Otro que no está en la lista (miel, girasol, kiwi…)</button>';
@@ -2371,6 +2472,7 @@
     $('#iMarca').oninput = function () { b.marca = this.value; };
     $('#iPrecio').oninput = function () { b.precio = parseFloat(String(this.value).replace(',', '.')) || 0; };
     $('#iCong').onchange = function () { b.congelado = this.checked; };
+    $('#iHojaNec').onchange = function () { b.hojaNec = this.value; };
   }
   // ===== 0.5.14 · Importar ingredientes desde el Excel modelo =====
   function cargarXLSX(cb) {
@@ -2397,7 +2499,7 @@
   }
   var COLS_ING = { 'nombre': 'nombre', 'unidad': 'unidad', 'unidad de las recetas': 'unidad', 'categoria': 'categoria', 'presentacion': 'presentacion', 'presentacion de compra': 'presentacion',
     'cantidad por presentacion': 'cantPres', 'precio': 'precio', 'precio por presentacion': 'precio', 'precio por presentacion (eur)': 'precio', 'precio por presentacion (€)': 'precio',
-    'congelado': 'congelado', 'proveedor': 'proveedorTxt', 'marca': 'marca', 'marca habitual': 'marca', 'notas': 'notas' };
+    'congelado': 'congelado', 'proveedor': 'proveedorTxt', 'marca': 'marca', 'marca habitual': 'marca', 'notas': 'notas', 'hoja de necesidades': 'hojaNec', 'en la hoja de necesidades': 'hojaNec' };
   function numExcel(v) { if (v === '' || v == null) return null; if (typeof v === 'number') return v; var n = parseFloat(String(v).replace(/[€\s]/g, '').replace(',', '.')); return isNaN(n) ? NaN : n; }
   function unidadExcel(v) {
     var k = norm(v).replace(/\.$/, '');
@@ -2432,6 +2534,8 @@
       var pr = numExcel(v('precio')); if (pr !== null) { if (isNaN(pr) || pr < 0) err.push('precio'); else d.precio = Math.round(pr * 100) / 100; }
       var cg = norm(v('congelado')); if (cg) { if (['si', 's', 'x'].indexOf(cg) >= 0) d.congelado = true; else if (['no', 'n'].indexOf(cg) >= 0) d.congelado = false; else err.push('congelado «' + v('congelado') + '» (Sí o No)'); }
       ['proveedorTxt', 'marca', 'notas'].forEach(function (k) { var t = String(v(k) || '').trim(); if (t) d[k] = t; });
+      var hn = String(v('hojaNec') || '').trim();
+      if (hn) { var hid = idHojaNec(hn); if (hid === null) err.push('hoja de necesidades «' + hn + '» (Desayunos, Cocina y comedor, Droguería y baños, Habitaciones y salas o No)'); else { d.hojaNec = hid; if (hid) d.ordenNec = r2; } }
       var ya = exist[norm(nombre)];
       var presF = d.presentacion != null ? d.presentacion : (ya ? ya.presentacion : ''), cantF = d.cantPres != null ? d.cantPres : (ya ? ya.cantPres : 0);
       if (!err.length && String(presF || '').trim() && !(Number(cantF) > 0)) err.push('falta la cantidad por presentación («' + presF + '»)');
@@ -2446,7 +2550,7 @@
     }
     return res;
   }
-  var NOM_CAMPO_ING = { unidad: 'unidad', categoria: 'categoría', presentacion: 'presentación', cantPres: 'cantidad', precio: 'precio', congelado: 'congelado', proveedorTxt: 'proveedor', marca: 'marca', notas: 'notas' };
+  var NOM_CAMPO_ING = { hojaNec: 'hoja de necesidades', ordenNec: 'orden en la hoja', unidad: 'unidad', categoria: 'categoría', presentacion: 'presentación', cantPres: 'cantidad', precio: 'precio', congelado: 'congelado', proveedorTxt: 'proveedor', marca: 'marca', notas: 'notas' };
   function mostrarImportIng(res) {
     var h = '<p class="sub peq">Hoja «' + esc(res.hoja) + '». Los alérgenos de los nuevos se proponen por el nombre y quedan con «Revisa la etiqueta» hasta confirmarlos.</p>';
     h += '<div class="imp-res"><span class="etiqueta ok">' + plural(res.nuevos.length, 'nuevo', 'nuevos') + '</span><span class="etiqueta pendiente">' + plural(res.cambian.length, 'se actualiza', 'se actualizan') + '</span>' +
@@ -2470,6 +2574,7 @@
         if (window.CONFIG.TRAZAS) i.trazas = [];
         if (d.proveedorTxt) i.proveedorTxt = d.proveedorTxt;
         if (d.notas) i.notas = d.notas;
+        if (d.hojaNec) { i.hojaNec = d.hojaNec; i.ordenNec = d.ordenNec; }
         Datos.poner('ingredientes', i);
       });
       res.cambian.forEach(function (x) {
@@ -2489,7 +2594,7 @@
       nombre: b.nombre.trim(), unidad: b.unidad, categoria: b.categoria,
       presentacion: (b.presentacion || '').trim(), cantPres: b.cantPres || 0,
       congelado: !!b.congelado, seccion: (b.seccion || '').trim(), marca: (b.marca || '').trim(),
-      precio: Math.round((b.precio || 0) * 100) / 100
+      precio: Math.round((b.precio || 0) * 100) / 100, hojaNec: b.hojaNec || ''
     };
     if (s.fuente) { datos.alFuente = s.fuente; if (s.off) datos.offCodigo = s.off; }
     if (window.CONFIG.TRAZAS) datos.trazas = ordenAl(s.tr || []);
@@ -3289,6 +3394,15 @@
       $('#ncOk').onclick = function () { Datos.ponerAjuste('evento.alias.' + eid, $('#ncNom').value.trim()); cerrar(); toast('Nombre corto guardado'); render(); };
     },
     importarIng: function () { importarIng(); },
+    guardarPasarNec: function (l) { guardarPasarNec(l); },
+    entregaNec: function () {
+      var v = entregaNec();
+      modal('Entrega del papel', '<p class="sub peq">Sale al pie de la hoja para las hermanas: «Entregar el lunes en … antes de las … h». Vacío = línea para escribir a mano.</p>' +
+        '<label class="campo"><span>¿Dónde se entrega?</span><input class="entrada" id="enLugar" value="' + esc(v.lugar || '') + '" placeholder="p. ej. la cocina"></label>' +
+        '<label class="campo"><span>Antes de las (hora)</span><input class="entrada" id="enHora" value="' + esc(v.hora || '') + '" placeholder="p. ej. 12"></label>' +
+        '<div class="fila-btns"><button class="btn borde" onclick="A.cerrar()">Cancelar</button><button class="btn" id="enOk">Guardar</button></div>');
+      $('#enOk').onclick = function () { Datos.ponerAjuste('necesidades.entrega', { lugar: $('#enLugar').value.trim(), hora: $('#enHora').value.trim() }); cerrar(); toast('Guardado'); };
+    },
     _nombreCorto: function (g) { return nombreCortoAuto(g); },
     arbolTurnos: function (niv, k) {
       var ab = estado.arbolTurnos || (estado.arbolTurnos = {});

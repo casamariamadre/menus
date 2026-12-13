@@ -1,5 +1,5 @@
 /* Sube VERSION en cada cambio para que los móviles se actualicen. */
-var VERSION = 'mm-menus-v0.5.14';
+var VERSION = 'mm-menus-v0.5.15';
 var ARCHIVOS = ['./', 'index.html', 'comun.css', 'styles.css', 'config.js', 'alergenos.js', 'datos-demo.js', 'datos.js', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/logo-casa-maria-madre.png'];
 self.addEventListener('install', function (e) {
