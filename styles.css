@@ -36,7 +36,6 @@ main { padding: 16px 16px calc(96px + var(--seguro-abajo)); max-width: 720px; ma
 .menu button { background: none; border: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; color: var(--texto-2); font-size: 11px; }
 .menu svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .menu button.activo { color: var(--pri); font-weight: 600; }
-.menu .destacado svg { background: var(--pri); color: #fff; border-radius: 10px; padding: 3px; width: 30px; height: 30px; margin-top: -3px; }
 
 /* ---------- Elementos ---------- */
 .tarjeta { background: var(--tarjeta); border-radius: var(--radio); box-shadow: var(--sombra); padding: 16px; margin-bottom: 14px; }
@@ -210,17 +209,6 @@ span.chip-m { display: inline-block; padding: 1px 8px; font-size: 12px; }
 .chip-m.ok.activo, span.chip-m.ok { border-color: var(--ok); background: var(--ok-suave); color: var(--ok); }
 .chip-m.poco.activo, span.chip-m.poco { border-color: var(--prov); background: var(--prov-suave); color: #8A5A10; }
 .chip-m.comprar.activo, span.chip-m.comprar { border-color: var(--error); background: var(--error-suave); color: var(--error); }
-
-/* Comparar y fusionar */
-.leyenda-comp div { padding: 4px 0; }
-.dif { display: flex; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--linea); align-items: flex-start; }
-.dif:last-child { border-bottom: 0; }
-.dif .punto { flex: 0 0 22px; }
-.dif .izq { flex: 1; min-width: 0; }
-.dif.critico { background: var(--error-suave); margin: 0 -14px; padding: 10px 14px; }
-.tabla.comp { margin: 6px 0; font-size: 13px; }
-.tabla.comp tbody tr { cursor: default; }
-.tabla.comp td:first-child { font-weight: 600; color: var(--texto-2); width: 26%; }
 .chips.elegir { margin-top: 6px; }
 .chips.elegir .chip { font-size: 13px; padding: 6px 10px; }
 
@@ -275,7 +263,11 @@ span.chip-m { display: inline-block; padding: 1px 8px; font-size: 12px; }
 .a4.editando .vacia:empty::before { content: attr(data-ph); color: #B5AAA0; font-style: italic; }
 
 @media print {
-  @page { size: A4 portrait; margin: 0; }
+  /* 0.6.0: todas las hojas impresas llevan margen en TODAS las páginas y «Página X de Y»; el cartel y la hoja de las hermanas, su propio A4 sin margen. */
+  @page { size: A4 portrait; margin: 12mm 10mm 14mm 10mm;
+    @bottom-right { content: "Página " counter(page) " de " counter(pages); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 8pt; color: #666; } }
+  @page sinmargen { size: A4 portrait; margin: 0; }
+  body.modo-cartel, body.modo-hermanas { page: sinmargen; }
   .barra, .menu, .aviso, .no-imprimir, .toast, .modal { display: none !important; }
   main { padding: 0 !important; max-width: none !important; margin: 0 !important; }
   body { background: #fff; }
@@ -398,15 +390,8 @@ body[data-vista="entrar"] .barra .icono#btnAtras { display: none; }
 .tabs-turnos button.activo { background: var(--pri-suave); color: var(--pri); }
 .tabs-turnos button.activo .n { background: var(--pri); color: #fff; }
 .aviso-turnos { background: var(--error-suave); color: #8A1C12; border-radius: 12px; padding: 10px 12px; font-size: 14px; margin-bottom: 12px; }
-h3.dia-turnos { margin: 16px 2px 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--texto-2); }
 .tarjeta.turno { padding: 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 10px; }
 .tarjeta.turno .fila-btns { margin-top: 0; }
-.turno-cab { display: flex; gap: 12px; align-items: flex-start; }
-.turno-hora { width: 62px; flex: none; text-align: center; border-radius: 10px; padding: 6px 0; color: #fff; background: var(--pri-2); display: flex; flex-direction: column; font-size: 13px; }
-.turno-hora.cena { background: var(--bloq); }
-.turno-hora span { font-size: 12px; }
-.turno-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.turno-info b { font-size: 15px; }
 .etq-turno { align-self: flex-start; margin-top: 4px; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 3px 10px; background: var(--pas-suave); color: var(--bloq); }
 .etq-turno.pend { background: var(--prov-suave); color: #5C3D08; }
 .etq-turno.ok { background: var(--ok-suave); color: #14532D; }
@@ -415,21 +400,6 @@ h3.dia-turnos { margin: 16px 2px 8px; font-size: 13px; text-transform: uppercase
 .marca-turno.libre { background: var(--error); }
 .marca-turno.pend { background: var(--prov); }
 label.opcion { display: flex; align-items: center; gap: 10px; padding: 12px 4px; min-height: 44px; font-weight: 600; }
-.tabs-turnos.cuatro { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
-.tabs-turnos.cuatro button { font-size: 13px; padding: 8px 2px; }
-.grupo-turnos { margin-bottom: 10px; }
-.grupo-cab { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; background: #fff; border: 1.5px solid var(--linea); border-radius: 12px; padding: 10px 12px; min-height: 52px; color: var(--texto); }
-.grupo-turnos.abierto > .grupo-cab { border-color: var(--pri-2); margin-bottom: 8px; }
-.grupo-cab .flecha { font-size: 22px; line-height: 1; color: var(--pri); transition: transform .15s; width: 14px; flex: none; }
-.grupo-turnos.abierto .flecha { transform: rotate(90deg); }
-.grupo-tit { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.grupo-tit b { font-size: 15px; }
-.grupo-res { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; }
-.grupo-res .r { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
-.grupo-res .r.libre { background: var(--error-suave); color: #8A1C12; }
-.grupo-res .r.pend { background: var(--prov-suave); color: #5C3D08; }
-.grupo-res .r.ok { background: var(--ok-suave); color: #14532D; }
-h4.dia-turnos { margin: 10px 4px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--texto-2); }
 .ultimo-paso { font-size: 12px; color: var(--texto-2); margin-top: 4px; }
 .hist-turno { font-size: 13px; color: var(--texto-2); }
 .hist-turno summary { cursor: pointer; font-weight: 600; color: var(--pri); min-height: 32px; display: flex; align-items: center; }
@@ -514,7 +484,7 @@ h4.dia-turnos { margin: 10px 4px 6px; font-size: 12px; text-transform: uppercase
 .hc-notas { margin-top: 8px; min-height: 34px; border-top: 1px dashed #aaa; padding-top: 3px; font-size: 12px; color: #777; }
 .hc-pie { margin-top: 12px; font-size: 11px; color: #777; }
 @media print {
-  body.modo-hoja main { padding: 10mm 12mm !important; }
+  body.modo-hoja main { padding: 0 !important; }
   body.modo-hoja .hoja-cocina { padding: 0; border-radius: 0; font-size: 11pt; }
 }
 /* ---------- 0.5.6: botón ↻ girando, Platos en árbol, compra imprimible ---------- */
@@ -595,9 +565,7 @@ button.hito { font-family: inherit; font-size: 12px; line-height: 1.3; color: in
 .hc-compra .hc-notasc { width: 14%; }
 .hc-compra td { overflow-wrap: anywhere; }
 @media print {
-  @page compra { size: A4 portrait; margin: 12mm 10mm 14mm 10mm;
-    @bottom-right { content: "Página " counter(page) " de " counter(pages); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 8pt; color: #666; } }
-  body.modo-compra { page: compra; }
+  /* 0.6.0: la página de la compra usa la regla general de @page */
   body.modo-compra main { padding: 0 !important; }
   body.modo-compra .hoja-cocina { font-size: 10pt; }
   body.modo-compra .hc-compra th { font-size: 8pt; }
@@ -647,7 +615,7 @@ button.hito { font-family: inherit; font-size: 12px; line-height: 1.3; color: in
 body.reducida #btnRecargar { display: inline-flex; }
 @media print {
   .tabs-turnos { display: none !important; }
-  .cuadrante { padding: 10mm 12mm; gap: 8px; }
+  .cuadrante { padding: 0; gap: 8px; }   /* 0.6.0: el margen lo pone @page */
   .cq-bloque, .cq-chip { -webkit-print-color-adjust: exact; print-color-adjust: exact; break-inside: avoid; }
 }
 

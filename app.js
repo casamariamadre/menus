@@ -80,7 +80,6 @@
     corregir: { nombre: 'Requiere corrección', clase: 'corregir' }
   };
   var UNIDADES = ['g', 'ml', 'ud.'];
-  var CATEGORIAS = ['Carnes', 'Pescados', 'Huevos y lácteos', 'Verduras y frutas', 'Despensa', 'Aceites y condimentos', 'Otros'];   // lista antigua (0.5.6)
   // 0.5.7: lista única de categorías, editable por administración (ajuste «ingredientes.categorias»)
   var CATEGORIAS_DEF = ['Carnes', 'Pescados', 'Charcutería', 'Huevos', 'Lácteos', 'Frutas y verduras', 'Panadería', 'Despensa', 'Aceites y condimentos', 'Bebidas', 'Droguería y limpieza', 'Lencería y habitaciones', 'Otros'];
   /** 0.5.19: «Huevos y lácteos» se separa en «Huevos» y «Lácteos». Huevos = huevo fresco y ovoproductos (no postres ni salsas con huevo). */
@@ -117,9 +116,13 @@
     });
   }
   function jsq(v) { return esc(String(v)).replace(/\\/g, '\\\\').replace(/&#39;/g, "\\'"); }
+  /** 0.6.0: memoria de cálculos; se vacía sola cuando cambian los datos (Datos.version). Devuelve siempre copias. */
+  var MEMO = {}, memoVer = -1;
+  function memo(k, fn) { var v = Datos.version(); if (v !== memoVer) { MEMO = {}; memoVer = v; } if (!(k in MEMO)) MEMO[k] = fn(); return MEMO[k]; }
+  function copiaJ(x) { return x == null ? x : JSON.parse(JSON.stringify(x)); }
   function porId(lista, id) { for (var i = 0; i < lista.length; i++) if (lista[i].id === id) return lista[i]; return null; }
-  function plato(id) { return porId(Datos.listaTodo('platos'), id); }
-  function ingrediente(id) { return porId(Datos.listaTodo('ingredientes'), id); }
+  function plato(id) { return Datos.unoTodo('platos', id); }
+  function ingrediente(id) { return Datos.unoTodo('ingredientes', id); }
   function evento(id) { return Datos.uno('eventos', id); }
   // 0.5.14: nombre corto de los eventos (automático desde el gestor o puesto a mano en Menús, ajuste evento.alias.<id>)
   var EV_FUERA = ['virgen', 'nuestra', 'ntra', 'ntra.', 'nra', 'senora', 'sra', 'sra.', 'parroquia', 'grupo', 'retiro', 'retiros', 'colegio', 'asociacion',
@@ -143,7 +146,11 @@
   }
   function servicio(id) { return Datos.uno('servicios', id); }
   function serviciosDe(eid) {
-    return Datos.lista('servicios').filter(function (s) { return s.evento === eid; }).sort(ordenServ);
+    var g = memo('servPorEv', function () {
+      var m = {}; Datos.lista('servicios').forEach(function (s) { (m[s.evento] = m[s.evento] || []).push(s); });
+      Object.keys(m).forEach(function (k) { m[k].sort(ordenServ); }); return m;
+    });
+    return copiaJ(g[eid] || []);
   }
   function comensalesDe(eid) {
     return Datos.lista('comensales').filter(function (c) { return c.evento === eid; }).sort(function (a, b) { return a.cod < b.cod ? -1 : 1; });
@@ -342,7 +349,8 @@
     if (!eventoConMenu(e)) return [];
     return (e.servicios || []).filter(function (gs) { return (gs.servicio === 'comida' || gs.servicio === 'cena') && personasGs(gs) > 0; });
   }
-  function puedoSincronizar() { return !HOJA || yoTurnos().papel !== 'pinche'; }
+  /** 0.6.0: solo sincroniza con el gestor el aparato que tiene el turno (lo da el puente) y nunca una pinche. */
+  function puedoSincronizar() { return !HOJA || (yoTurnos().papel !== 'pinche' && Datos.soySincro()); }
   function sincronizarGestor() {
     if (!puedoSincronizar()) return;
     var hoy = hoyT(), foto = Datos.ajuste('meta.gestorFoto') || {}, fotoCambia = false, nuevos = [];
@@ -410,7 +418,7 @@
 
   function crearServicio(eid, fecha, turno) {
     var id = idServicio(eid, fecha, turno);
-    var ex = porId(Datos.listaTodo('servicios'), id);
+    var ex = Datos.unoTodo('servicios', id);
     if (ex) {
       ex.borrado = false;
       return Datos.poner('servicios', ex);
@@ -473,6 +481,7 @@
 
   function revisarEventos() {
     sincronizarGestor();
+    if (!puedoSincronizar()) return;   // 0.6.0: «visto», comensales y fotos fijas, también solo el aparato con el turno
     Datos.lista('eventos').forEach(function (e) {
       // Modo hoja: la primera vez que se ve un evento próximo se apunta su «visto» (se guarda en Estado del evento).
       if (HOJA && !e.visto && e.salida >= hoyT()) {
@@ -505,14 +514,24 @@
   function servicioVacio(s) { return platosServicio(s).length === 0; }
   function nombrePlato(id) { var p = plato(id); return p ? p.nombre : '¿?'; }
 
+  /** 0.6.0: servicios de cada plato (índice por versión de datos) para «Última vez». */
+  function usosPlatos() {
+    return memo('usosPlatos', function () {
+      var m = {};
+      Datos.lista('servicios').forEach(function (s) {
+        var ids = {};
+        platosServicio(s).forEach(function (x) { ids[x.id] = 1; });
+        (s.especiales || []).forEach(function (es) { (es.platos || []).forEach(function (pid) { ids[pid] = 1; }); });
+        Object.keys(ids).forEach(function (pid) { (m[pid] = m[pid] || []).push({ id: s.id, fecha: s.fecha, turno: s.turno }); });
+      });
+      return m;
+    });
+  }
   function ultimaVez(pid, ref, excluir) {
     ref = ref || hoyT();
     var mejor = null;
-    Datos.lista('servicios').forEach(function (s) {
+    (usosPlatos()[pid] || []).forEach(function (s) {
       if (s.id === excluir || s.fecha > ref) return;
-      var esta = platosServicio(s).some(function (x) { return x.id === pid; }) ||
-        (s.especiales || []).some(function (es) { return (es.platos || []).indexOf(pid) >= 0; });
-      if (!esta) return;
       if (!mejor || s.fecha > mejor.fecha || (s.fecha === mejor.fecha && s.turno === 'cena')) mejor = s;
     });
     if (!mejor) return { txt: 'Nunca servido', dias: null };
@@ -527,7 +546,8 @@
   }
 
   /** Compra de un evento: { ingId: { total, especial } } con el margen aplicado. */
-  function calcularCompra(eid) {
+  function calcularCompra(eid) { return copiaJ(memo('compra|' + eid, function () { return calcularCompra0(eid); })); }
+  function calcularCompra0(eid) {
     var tot = {};
     var margenGen = margenCompraGeneral();
     function suma(pid, n, esp) {
@@ -666,6 +686,7 @@
     document.body.classList.remove('modo-cartel');
     document.body.classList.remove('modo-hoja');
     document.body.classList.remove('modo-compra');
+    document.body.classList.remove('modo-hermanas');
     document.body.removeAttribute('data-vista');
     if (HOJA) {
       var dentro = Datos.haySesion();
@@ -731,19 +752,6 @@
   // AVISOS (Panel y lista de eventos)
   // =====================================================================
   /** 0.5.6: comidas y cenas de reservas Día / sala que el gestor no pide (las creó la antigua regla por fechas), vacías y sin turnos. */
-  function comidasSobrantes() {
-    var hoy = hoyT(), r = [];
-    Datos.lista('eventos').forEach(function (e) {
-      if (tipoEv(e) !== 'Día / sala' || !eventoConMenu(e) || e.salida < hoy) return;
-      var pide = (e.servicios || []).filter(function (gs) { return gs.servicio === 'comida' || gs.servicio === 'cena'; });
-      serviciosDe(e.id).forEach(function (s) {
-        if (pide.some(function (gs) { return gs.fecha === s.fecha && gs.servicio === s.turno; })) return;
-        if (!servicioVacio(s) || (s.especiales || []).length || turnosDe(s.id).length) return;
-        r.push({ s: s, e: e });
-      });
-    });
-    return r;
-  }
   function listaAvisos() {
     var hoy = hoyT(), items = [];
     var platosVivos = Datos.lista('platos');
@@ -1051,9 +1059,6 @@
 
   // ---------- Ficha de un evento ----------
   // ---------- Plazos por evento (0.5.5): Turnos (dom) → Menú (lun) → Pedidos (lun) → Cierre (mar) ----------
-  var DIA_N = { dom: 0, lun: 1, mar: 2, mie: 3, 'mié': 3, jue: 4, vie: 5, sab: 6, 'sáb': 6 };
-  function diaAjuste(k, def) { var v = String(Datos.ajuste(k) || def).toLowerCase().slice(0, 3); return DIA_N[v] != null ? DIA_N[v] : DIA_N[def]; }
-  function ultimoDia(ref, wd, incluido) { var t = incluido ? ref : sumaDias(ref, -1); while (fechaD(t).getDay() !== wd) t = sumaDias(t, -1); return t; }
   // 0.5.13: cada plazo = N días antes del primer día del evento (Administración → Plazos).
   var PLAZOS_DEF = { turnos: 5, menu: 4, pedidos: 4, cierre: 3 };
   function diasPlazo(k) { var raw = Datos.ajuste('plazo.dias.' + k), v = Number(raw); return raw != null && raw !== '' && v >= 0 && v <= 60 ? Math.round(v) : PLAZOS_DEF[k]; }
@@ -1317,7 +1322,6 @@
 
   // ===== 0.5.15 · Hoja de necesidades en papel (para entregar en mano a las hermanas) =====
   var HOJA_NEC = [{ id: 'desayunos', n: 'Desayunos' }, { id: 'cocina', n: 'Cocina y comedor' }, { id: 'drogueria', n: 'Droguería y baños' }, { id: 'habitaciones', n: 'Habitaciones y salas' }];
-  function nomHojaNec(id) { var x = HOJA_NEC.filter(function (h) { return h.id === id; })[0]; return x ? x.n : ''; }
   function idHojaNec(t) { var k = norm(t); if (!k || k === 'no' || k === '(no sale)' || k === 'no sale') return ''; var x = HOJA_NEC.filter(function (h) { return norm(h.n) === k || h.id === k || norm(h.n).split(' ')[0] === k; })[0]; return x ? x.id : null; }
   function articulosNec(sec) {
     return Datos.lista('ingredientes').filter(function (i) { return i.hojaNec === sec; }).sort(function (a, b) {
@@ -1331,6 +1335,7 @@
     var lunes = lunesDe(l && /^\d{4}-\d{2}-\d{2}$/.test(l) ? l : hoyT()), ent = entregaNec();
     titulo('Hoja de necesidades', '/necesidades/' + lunes);
     document.body.classList.add('modo-hoja');
+    document.body.classList.add('modo-hermanas');
     var secs = {}; HOJA_NEC.forEach(function (h) { secs[h.id] = articulosNec(h.id); });
     var alerg = false;
     function tabla(id, n, lst, filasVacias) {
@@ -3504,7 +3509,7 @@
         var r = $('input[name=ayM]:checked'), det = $('#ayDet').value.trim();
         var mot = [r ? r.value : '', det].filter(Boolean).join(': ');
         if (!mot) { toast('Elige o escribe un motivo.'); return; }
-        var yo = yoTurnos(), id = idAyuda(sid), antes = porId(Datos.listaTodo('turnos'), id);
+        var yo = yoTurnos(), id = idAyuda(sid), antes = Datos.unoTodo('turnos', id);
         Datos.poner('turnos', { id: id, servicio: sid, persona: yo.id, nombre: yo.nombre, papel: 'peticion', estado: 'abierta', motivo: mot,
           pedidaEn: ahora(), atendidaPor: '', atendidaPorId: '', atendidaEn: '', pasos: conPaso(antes, 'pide', mot) });
         cerrar(); toast('Petición enviada. La ve todo el equipo.'); render();
@@ -3550,7 +3555,7 @@
         var p = gente.filter(function (x) { return x.id === r.value; })[0], mot = $('#asMot').value.trim(), yo = yoTurnos().nombre;
         if (et.turnos.length === 1 && et.turnos[0].persona === p.id && et.turnos[0].estado === 'confirmado') { cerrar(); toast('Ya lo tenía ' + p.nombre + '.'); return; }
         et.turnos.forEach(function (t) { if (t.persona !== p.id) Datos.borrar('turnos', t.id, { quitadoPor: yo, quitadoEn: ahora(), motivo: mot, pasos: conPaso(t, 'quita', mot) }); });
-        var id = idTurno(sid, p.id), antes = porId(Datos.listaTodo('turnos'), id);
+        var id = idTurno(sid, p.id), antes = Datos.unoTodo('turnos', id);
         Datos.poner('turnos', { id: id, servicio: sid, persona: p.id, nombre: p.nombre, papel: 'titular', estado: 'confirmado',
           confirmadoPor: yo, confirmadoEn: ahora(), asignadoPor: yo, motivo: mot, apuntadoEn: ahora(), pasos: conPaso(antes, 'asigna', mot) });
         cerrar(); toast('Asignado a ' + p.nombre + '.'); render();
@@ -3559,7 +3564,7 @@
     meLoQuedo: function (sid) {
       var yo = yoTurnos(), et = estadoTurno(sid), id = idTurno(sid, yo.id);
       if (et.turnos.some(function (t) { return t.persona === yo.id; })) { toast('Ya estás apuntada.'); return; }
-      var antes = porId(Datos.listaTodo('turnos'), id);
+      var antes = Datos.unoTodo('turnos', id);
       Datos.poner('turnos', { id: id, servicio: sid, persona: yo.id, nombre: yo.nombre, papel: 'titular', estado: 'pendiente', motivo: '', apuntadoEn: ahora(), pasos: conPaso(antes, 'apunta') });
       toast(et.turnos.length ? 'Apuntada. Ojo: ya había otra persona; hay que decidir quién.' : 'Apuntada. Falta que lo confirmen.');
       render();
@@ -4289,9 +4294,7 @@
     vistaEv: function (v) { estado.vistaEv = v; render(); },
     vistaPlatosEv: function (v) { estado.vistaPlatosEv = v; render(); },
     modoDias: function (v) { estado.modoDias = v; render(); },
-    mes: function (d) { var m = mesCalendarioActual(); m.setMonth(m.getMonth() + d); estado.mesCal = fechaT(m); render(); },
     hojaDia: hojaDia,
-    verDia: function (t) { estado.vistaEv = 'cal'; estado.mesCal = t.slice(0, 7) + '-01'; ir('/eventos'); setTimeout(function () { hojaDia(t); }, 0); },
     filtrarPlatos: function (f) { estado.filtroPlatos = f; if (location.hash !== '#/platos') location.hash = '/platos'; else render(); },
     periodo: function (p) { estado.periodo = p; render(); },
     anio: function (a) { estado.anio = +a; render(); },
@@ -4451,17 +4454,6 @@
       if (i.precio === n) { toast('Mismo precio que el anterior.'); return; }
       var ant = i.precio; i.precio = n; i.precioFecha = hoyT(); Datos.poner('ingredientes', i);
       toast('Precio de «' + i.nombre + '» actualizado' + (ant ? ' (antes ' + euros(ant) + ')' : '') + '.');
-    },
-    revisarSobrantes: function () {
-      var l = comidasSobrantes();
-      if (!l.length) { toast('No queda ninguna.'); render(); return; }
-      modal('Comidas que el gestor no pide', '<p class="sub">Son de reservas <b>Día / sala</b> sin comidas en el gestor. Las creó la regla antigua por fechas; están vacías (sin menú ni turnos).</p>' +
-        '<div class="lista-personas">' + l.map(function (x) { return '<div class="fila"><span class="izq"><b>' + esc(nombreEv(x.e)) + '</b><br><span class="sub">' + esc(cap(fechaLarga(x.s.fecha))) + ' · ' + turnoN(x.s.turno) + '</span></span></div>'; }).join('') + '</div>' +
-        '<div class="fila-btns"><button class="btn borde" onclick="A.cerrar()">Ahora no</button><button class="btn peligro" id="sbOk">Quitar ' + (l.length > 1 ? 'estas ' + l.length : 'esta') + '</button></div>');
-      $('#sbOk').onclick = function () {
-        l.forEach(function (x) { Datos.borrar('servicios', x.s.id); });
-        cerrar(); toast(plural(l.length, 'comida quitada', 'comidas quitadas') + '.'); render();
-      };
     },
     imprimirCompra: function (eid) { ir('/compra-imprimir/' + eid); },
     categoriaHL: function (n) { return categoriaHL(n); },

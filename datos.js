@@ -11,11 +11,11 @@
   var VERSION_DATOS = 3;
   var COLECCIONES = [
     'ajustes', 'ingredientes', 'platos', 'menus', 'eventos',
-    'servicios', 'comensales', 'compras', 'extras', 'carteles', 'sugerencias', 'turnos'
+    'servicios', 'comensales', 'compras', 'extras', 'carteles', 'sugerencias', 'turnos', 'proveedores'   // 0.6.0: proveedores en la hoja
   ];
   var PREFIJOS_ID = {
     ajustes: 'aj', ingredientes: 'i', platos: 'p', menus: 'm', eventos: 'e',
-    servicios: 's', comensales: 'k', compras: 'c', extras: 'x', carteles: 'cartel', sugerencias: 'g', turnos: 't'
+    servicios: 's', comensales: 'k', compras: 'c', extras: 'x', carteles: 'cartel', sugerencias: 'g', turnos: 't', proveedores: 'pv'
   };
 
   var AJUSTES_DEFECTO = {
@@ -24,12 +24,7 @@
     'racion.nino58': 0.5,
     'racion.nino04': 0,
     'eventos.margenBloqueo': 2,
-    'plazo.turnos': 'dom',
-    'plazo.menu': 'lun',
-    'plazo.pedidos': 'lun',
-    'plazo.cierre': 'mar',
-    'plazo.margenMinimo': 2,
-    'turnos.confirman': 'supervisora'
+    'turnos.confirman': 'supervisora'   // 0.6.0: fuera los plazos por día de la semana (la app usa plazo.dias.*)
   };
 
   function prefijo() {
@@ -264,7 +259,8 @@
     }
   }
   function escribirColaLocal(lista) {
-    try { localStorage.setItem(claveCola(), JSON.stringify(lista)); } catch (e) { /* sin almacenamiento */ }
+    try { localStorage.setItem(claveCola(), JSON.stringify(lista)); }
+    catch (e) { if (typeof avisoEspacio === 'function') avisoEspacio(); }   // 0.6.0: antes fallaba en silencio
   }
 
   /**
@@ -302,7 +298,7 @@
       if (cb) cb();
     },
     guardar: function (datos) {
-      memoria = datos;
+      memoria = datos; VER++;
       try { localStorage.setItem(claveDatos(), JSON.stringify(datos)); } catch (e) { /* sigue en memoria */ }
     },
     /**
@@ -347,7 +343,7 @@
   var oyentes = [];
   var R = {
     leyendo: null, otraLectura: false, desdeForzado: '', enviando: false, sinConexion: false,
-    avisoGestor: '', cargado: false, ultimaLectura: 0, tEnvio: null, tOcupado: null, relojes: []
+    avisoGestor: '', cargado: false, ultimaLectura: 0, tEnvio: null, tOcupado: null, relojes: [], soySincro: true
   };
 
   function avisar(tipo, datos) {
@@ -360,9 +356,29 @@
     try { localStorage.setItem(claveSesion(), JSON.stringify(sesion)); } catch (e) { /* sin almacenamiento */ }
   }
   function quitarClave(k) { try { localStorage.removeItem(k); } catch (e) { /* nada */ } }
+  /** 0.6.0: versión de los datos (sube con cada cambio) para que la pantalla sepa cuándo recalcular. */
+  var VER = 0;
+  /** 0.6.0: la copia local se guarda agrupada (como mucho cada 2 s) y al salir de la app; antes, entera en cada cambio. */
+  var tGuardar = null, avisadoEspacio = false;
   function guardarCopiaLocal() {
-    memoria = D;
-    try { localStorage.setItem(claveDatos(), JSON.stringify(D)); } catch (e) { /* sigue en memoria */ }
+    memoria = D; VER++;
+    if (tGuardar) return;
+    tGuardar = setTimeout(guardarCopiaLocalYa, 2000);
+  }
+  function guardarCopiaLocalYa() {
+    clearTimeout(tGuardar); tGuardar = null;
+    if (!D) return;
+    try { localStorage.setItem(claveDatos(), JSON.stringify(D)); avisadoEspacio = false; }
+    catch (e) { avisoEspacio(); }
+  }
+  function avisoEspacio() {
+    if (avisadoEspacio) return;
+    avisadoEspacio = true;
+    avisar('aviso', { texto: 'La memoria de este navegador está llena: la copia de Menús en este aparato no se ha podido guardar. Lo ya enviado está a salvo en la hoja; no cierres la app con cambios pendientes y avisa a administración.', error: true });
+  }
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('pagehide', function () { if (tGuardar) guardarCopiaLocalYa(); });
+    document.addEventListener('visibilitychange', function () { if (document.hidden && tGuardar) guardarCopiaLocalYa(); });
   }
   function asegurarColPuente(d) {
     COL_PUENTE.forEach(function (k) { d[k] = d[k] || []; });
@@ -468,6 +484,7 @@
       cola.forEach(function (c) { if (c.coleccion !== 'eventos') ponerRegistroLocal(c.coleccion, clonar(c.registro)); });
     }
     R.avisoGestor = res.avisoGestor || '';
+    R.soySincro = res.sincro !== false;          // 0.6.0: el puente da el turno de sincronizar a un solo aparato (puente antiguo: todos)
     if (!R.avisoGestor && Array.isArray(res.eventos)) {  // el gestor manda: la lista sustituye a la local
       var estados = {};
       (D.estados || []).forEach(function (s) { estados[s.id] = s; });
@@ -501,7 +518,8 @@
     if (R.leyendo) { R.otraLectura = true; return R.leyendo; }
     var completa = !D.remoto || !D.remoto.servidor;
     var datos = {};
-    if (!completa) datos.desde = R.desdeForzado && R.desdeForzado < D.remoto.servidor ? R.desdeForzado : D.remoto.servidor;
+    // 0.6.0: se pide con 5 min de margen; un cambio guardado a la vez que la última lectura no se pierde (repetirlo no hace daño).
+    if (!completa) datos.desde = R.desdeForzado && R.desdeForzado < D.remoto.servidor ? R.desdeForzado : new Date(new Date(D.remoto.servidor).getTime() - 300000).toISOString();
     R.desdeForzado = '';
     R.ultimaLectura = Date.now();
     R.leyendo = pedir('leer', datos).then(function (res) {
@@ -632,6 +650,7 @@
       asegurarDispositivo(D);
       cola = leerColaLocal();
       R.cargado = !!(d && d.remoto && d.remoto.servidor);
+      VER++;
       if (cb) cb();
       if (sesion) {
         arrancarRelojes();
@@ -656,11 +675,20 @@
   // =====================================================================
   // INTERFAZ PÚBLICA: window.Datos
   // =====================================================================
+  /** 0.6.0: índice id → posición por lista (se rehace solo si la lista cambia). Antes recorría la lista entera en cada búsqueda. */
+  var IDX = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
   function indicePorId(lista, id) {
-    for (var i = 0; i < lista.length; i++) {
-      if (lista[i].id === id) return i;
+    if (!IDX) { for (var j = 0; j < lista.length; j++) if (lista[j] && lista[j].id === id) return j; return -1; }
+    var c = IDX.get(lista);
+    if (c) {
+      var p = c.map[id];
+      if (p !== undefined && lista[p] && lista[p].id === id) return p;
+      if (p === undefined && c.n === lista.length) return -1;
     }
-    return -1;
+    var map = Object.create(null);
+    for (var i = lista.length - 1; i >= 0; i--) if (lista[i]) map[lista[i].id] = i;   // el primero gana, como antes
+    IDX.set(lista, { map: map, n: lista.length });
+    return map[id] !== undefined ? map[id] : -1;
   }
 
   function validarColeccion(coleccion) {
@@ -682,6 +710,14 @@
     listaTodo: function (coleccion) {
       validarColeccion(coleccion);
       return clonar(D[coleccion] || []);
+    },
+
+    /** 0.6.0: un registro aunque esté borrado (copia solo de ese registro, no de toda la colección). */
+    unoTodo: function (coleccion, id) {
+      validarColeccion(coleccion);
+      if (!id) return null;
+      var idx = indicePorId(D[coleccion] || [], id);
+      return idx < 0 ? null : clonar(D[coleccion][idx]);
     },
 
     uno: function (coleccion, id) {
@@ -884,6 +920,11 @@
       return clonar(historialColaSesion);
     },
 
+    version: function () { return VER; },
+    /** 0.6.0: este aparato tiene el turno de sincronizar con el gestor (solo uno a la vez). */
+    soySincro: function () { return !modoHoja() || R.soySincro; },
+    guardarAhora: function () { if (tGuardar) guardarCopiaLocalYa(); },
+
     // ----- Modo hoja (A2) -----
     modoHoja: modoHoja,
     haySesion: function () { return !modoHoja() || !!sesion; },
@@ -914,7 +955,7 @@
         D.remoto.personaId = sesion.persona.id;
         asegurarDispositivo(D);
         R.cargado = false;
-        guardarCopiaLocal();
+        guardarCopiaLocal(); guardarCopiaLocalYa();
         arrancarRelojes();
         return leer().then(function () { enviar(); return clonar(sesion.persona); });
       }, function (e) {
@@ -939,7 +980,7 @@
         quitarClave(claveDatos());
         quitarClave(claveCola());
         D = datosVacios(disp);
-        memoria = null;
+        memoria = null; VER++; clearTimeout(tGuardar); tGuardar = null;
         R.cargado = false;
         R.avisoGestor = '';
         avisar('estado');
