@@ -535,7 +535,7 @@
         t.total += x.cant * n * (esp ? 1 : marg);
         if (esp) t.especial = true;
         var k = p.id + (esp ? '|esp' : ''), u = t.platos.filter(function (z) { return z.k === k; })[0];
-        if (u) u.veces++; else t.platos.push({ k: k, nombre: p.nombre, esp: !!esp, veces: 1 });
+        if (u) u.veces++; else t.platos.push({ k: k, id: p.id, nombre: p.nombre, esp: !!esp, veces: 1 });
       });
     }
     serviciosDe(eid).forEach(function (s) {
@@ -662,6 +662,7 @@
     cerrar();
     document.body.classList.remove('modo-cartel');
     document.body.classList.remove('modo-hoja');
+    document.body.classList.remove('modo-compra');
     document.body.removeAttribute('data-vista');
     if (HOJA) {
       var dentro = Datos.haySesion();
@@ -2663,6 +2664,19 @@
   ];
   function ordenCategoria(a, b) { var l = categorias(), x = l.indexOf(a), y = l.indexOf(b); if (x < 0) x = 999; if (y < 0) y = 999; return x !== y ? x - y : a.localeCompare(b, 'es'); }
   function seccionDe(i) { return (i && (i.seccion || i.categoria)) || 'Otros'; }
+  /** 0.5.18: «Para:» de una línea de compra. Texto corto (impresa) y plegable con enlace a cada plato (pantalla). */
+  var paraAbiertos = {};
+  function paraTexto(z) { return z.nombre + (z.veces > 1 ? ' ×' + z.veces : '') + (z.esp ? ' (ración especial)' : ''); }
+  function paraPlatosHtml(k, t) {
+    if (!t.platos || !t.platos.length) return '';
+    var res = t.platos.map(paraTexto).join(' · ');
+    return '<details class="para-platos"' + (paraAbiertos[k] ? ' open' : '') + ' ontoggle="A.paraToggle(\'' + jsq(k) + '\',this.open)">' +
+      '<summary>Para: <span class="pp-res">' + esc(res) + '</span><span class="pp-n">' + plural(t.platos.length, 'plato', 'platos') + '</span></summary><ul>' +
+      t.platos.map(function (z) {
+        var dest = z.k === 'desayuno' ? (esAdmin() ? '/desayuno' : '') : (z.id ? '/plato/' + z.id : '');
+        return '<li>' + (dest ? '<button class="enlace" onclick="A.ir(\'' + jsq(dest) + '\')">' + esc(paraTexto(z)) + ' ›</button>' : esc(paraTexto(z))) + '</li>';
+      }).join('') + '</ul></details>';
+  }
   function vCompra(eid) {
     var e = evento(eid);
     if (!e) { ir('/compras'); return; }
@@ -2699,7 +2713,7 @@
           '<div class="c-cab"><label class="c-hecho"><input type="checkbox" aria-label="Comprado" ' + (r.hecho ? 'checked' : '') + (bloq ? ' disabled' : '') + ' onchange="A.compra(\'' + jsq(eid) + '\',\'' + jsq(k) + '\',\'hecho\',this.checked)"></label>' +
           '<div class="c-nom"><span class="nom">' + esc(i.nombre) + '</span> ' + (i.alergenos.length ? iconosDe(i.alergenos, 'p') : '') +
           '<div class="sub peq">Propuesto: <b>' + cantidad(t.total, i.unidad) + '</b>' + (pres ? ' → <b>' + esc(pres) + '</b>' : '') + (costeLinea(t.total, i) != null ? ' · ≈ ' + euros(costeLinea(t.total, i)) : '') + (t.especial ? ' · incluye ración especial' : '') + (i.congelado ? ' · congelado' : '') + '</div>' +
-          (t.platos && t.platos.length ? '<div class="para-platos">Para: ' + esc(t.platos.map(function (z) { return z.nombre + (z.veces > 1 ? ' ×' + z.veces : '') + (z.esp ? ' (ración especial)' : ''); }).join(' · ')) + '</div>' : '') + '</div></div>' +
+          paraPlatosHtml(k, t) + '</div></div>' +
           '<div class="c-desp">' + DESPENSA.map(function (d) {
             return '<button class="chip-m ' + d.clase + (r.despensa === d.id ? ' activo' : '') + '"' + (bloq ? ' disabled' : '') + ' onclick="A.compra(\'' + jsq(eid) + '\',\'' + jsq(k) + '\',\'despensa\',\'' + d.id + '\')">' + d.txt + '</button>';
           }).join('') + '</div>' +
@@ -2727,6 +2741,7 @@
     if (!e) { ir('/compras'); return; }
     titulo('Imprimir compra · ' + nombreEv(e), '/compras/' + eid);
     document.body.classList.add('modo-hoja');
+    document.body.classList.add('modo-compra');
     var tot = calcularCompra(eid), porSec = {};
     Object.keys(tot).forEach(function (k) {
       var i = ingrediente(k), r = lineaCompra(eid, k); if (!i || r.despensa === 'hay') return;
@@ -2739,12 +2754,13 @@
     html += '<div class="hoja-cocina"><div class="hc-cab"><div><div class="hc-t">Lista de la compra</div><div class="hc-g">' + esc(nombreEv(e)) + '</div>' +
       '<div class="hc-s">' + cap(fechaLarga(e.entrada)) + (e.salida !== e.entrada ? ' → ' + fechaLarga(e.salida) : '') + ' · ' + e.personas + ' personas</div></div>' +
       '<div class="hc-fecha">Impresa el ' + esc(fechaCorta(hoyT())) + '</div></div>';
-    var cab = '<tr><th class="hc-c">Pedido</th><th class="hc-c">Recibido</th><th>Producto</th><th>Cantidad</th><th class="hc-boli">Marca</th><th class="hc-boli">Precio</th><th class="hc-boli">Notas</th></tr>';
+    var cab = '<tr><th class="hc-c">Pedido</th><th class="hc-c">Recibido</th><th class="hc-prod">Producto</th><th class="hc-cant">Cantidad</th><th class="hc-boli hc-marca">Marca</th><th class="hc-boli hc-precio">Precio</th><th class="hc-boli hc-notasc">Notas</th></tr>';
     Object.keys(porSec).sort(ordenCategoria).forEach(function (sec) {
       var g = porSec[sec].sort(function (a, b) { return a.i.nombre.localeCompare(b.i.nombre, 'es'); });
       html += '<div class="hc-dia">' + esc(sec) + '</div><table class="hc-tabla hc-compra"><thead>' + cab + '</thead><tbody>' + g.map(function (x) {
         var pres = enPresentacion(x.t.total, x.i), cant = x.r.ajuste || pres || cantidad(x.t.total, x.i.unidad);
         return '<tr><td class="hc-c">☐</td><td class="hc-c">☐</td><td>' + esc(x.i.nombre) + (x.t.especial ? ' <span class="hc-mod">ración especial</span>' : '') +
+          (x.t.platos && x.t.platos.length ? '<div class="hc-para">Para: ' + esc(x.t.platos.map(paraTexto).join(' · ')) + '</div>' : '') +
           (x.r.nota ? '<div class="hc-nota">' + esc(x.r.nota) + '</div>' : '') + '</td><td>' + esc(cant) + '</td><td class="hc-boli">' + esc(x.i.marca || '') + '</td><td class="hc-boli">' +
           (x.i.precio ? '<span class="hc-nota">' + euros(x.i.precio) + '</span>' : '') + '</td><td class="hc-boli"></td></tr>';
       }).join('') + '</tbody></table>';
@@ -4444,6 +4460,7 @@
       };
     },
     imprimirCompra: function (eid) { ir('/compra-imprimir/' + eid); },
+    paraToggle: function (k, o) { if (o) paraAbiertos[k] = 1; else delete paraAbiertos[k]; },
     marcaRecibida: function (eid, k, v) {
       var c = lineaCompra(eid, k, false), i = Datos.uno('ingredientes', k);
       c.marcaRecibida = v.trim();
