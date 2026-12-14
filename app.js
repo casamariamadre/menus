@@ -82,7 +82,10 @@
   var UNIDADES = ['g', 'ml', 'ud.'];
   var CATEGORIAS = ['Carnes', 'Pescados', 'Huevos y lácteos', 'Verduras y frutas', 'Despensa', 'Aceites y condimentos', 'Otros'];   // lista antigua (0.5.6)
   // 0.5.7: lista única de categorías, editable por administración (ajuste «ingredientes.categorias»)
-  var CATEGORIAS_DEF = ['Carnes', 'Pescados', 'Charcutería', 'Huevos y lácteos', 'Frutas y verduras', 'Panadería', 'Despensa', 'Aceites y condimentos', 'Bebidas', 'Droguería y limpieza', 'Lencería y habitaciones', 'Otros'];
+  var CATEGORIAS_DEF = ['Carnes', 'Pescados', 'Charcutería', 'Huevos', 'Lácteos', 'Frutas y verduras', 'Panadería', 'Despensa', 'Aceites y condimentos', 'Bebidas', 'Droguería y limpieza', 'Lencería y habitaciones', 'Otros'];
+  /** 0.5.19: «Huevos y lácteos» se separa en «Huevos» y «Lácteos». Huevos = huevo fresco y ovoproductos (no postres ni salsas con huevo). */
+  function esHuevo(nombre) { var t = norm(nombre || ''); return /(^| )(huevos?|claras?|yemas?|ovoproductos?|huevina)( |$)/.test(t) && !/(flan|natillas?|mayonesa|alioli|tortilla|pasta|fideos?|galletas?)/.test(t); }
+  function categoriaHL(nombre) { return esHuevo(nombre) ? 'Huevos' : 'Lácteos'; }
   function categorias() { var v = Datos.ajuste('ingredientes.categorias'); return Array.isArray(v) && v.length ? v.slice() : CATEGORIAS_DEF.slice(); }
   /** Categorías para agrupar: las de la lista y, al final, las que usen los ingredientes y no estén en ella. */
   function categoriasConUsadas(lista) {
@@ -90,7 +93,7 @@
     (lista || []).forEach(function (i) { var k = i.categoria || 'Otros'; if (c.indexOf(k) < 0) c.push(k); });
     return c;
   }
-  var MAPA_SECCION = { 'Carnicería': 'Carnes', 'Pescadería': 'Pescados', 'Charcutería': 'Charcutería', 'Frutería': 'Frutas y verduras', 'Lácteos': 'Huevos y lácteos',
+  var MAPA_SECCION = { 'Carnicería': 'Carnes', 'Pescadería': 'Pescados', 'Charcutería': 'Charcutería', 'Frutería': 'Frutas y verduras', 'Lácteos': 'Lácteos', 'Huevos': 'Huevos',
     'Despensa': 'Despensa', 'Droguería': 'Droguería y limpieza', 'Panadería': 'Panadería', 'Bebidas': 'Bebidas' };
   var MAPA_CAT_ANTIGUA = { 'Verduras y frutas': 'Frutas y verduras' };
   /** Categoría propuesta al unificar categoría + sección. */
@@ -2535,7 +2538,8 @@
       vistos[norm(nombre)] = nfila;
       var u = unidadExcel(v('unidad')); if (u === null) err.push('unidad «' + v('unidad') + '» (usa g, ml o ud.)'); else if (u) d.unidad = u;
       var c = String(v('categoria') || '').trim();
-      if (c) { var ic = catsN.indexOf(norm(c)); if (ic < 0) err.push('categoría «' + c + '» no está en la lista'); else d.categoria = cats[ic]; }
+      if (c) { var ic = catsN.indexOf(norm(c)); if (ic < 0 && norm(c) === norm('Huevos y lácteos')) ic = catsN.indexOf(norm(categoriaHL(nombre)));  // 0.5.19: categoría antigua, se reparte
+        if (ic < 0) err.push('categoría «' + c + '» no está en la lista'); else d.categoria = cats[ic]; }
       var pres = String(v('presentacion') || '').trim(); if (pres) d.presentacion = pres;
       var cp = numExcel(v('cantPres')); if (cp !== null) { if (isNaN(cp) || cp < 0) err.push('cantidad por presentación'); else d.cantPres = cp; }
       var pr = numExcel(v('precio')); if (pr !== null) { if (isNaN(pr) || pr < 0) err.push('precio'); else d.precio = Math.round(pr * 100) / 100; }
@@ -4460,6 +4464,7 @@
       };
     },
     imprimirCompra: function (eid) { ir('/compra-imprimir/' + eid); },
+    categoriaHL: function (n) { return categoriaHL(n); },
     paraToggle: function (k, o) { if (o) paraAbiertos[k] = 1; else delete paraAbiertos[k]; },
     marcaRecibida: function (eid, k, v) {
       var c = lineaCompra(eid, k, false), i = Datos.uno('ingredientes', k);
