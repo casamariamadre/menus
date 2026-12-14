@@ -108,7 +108,7 @@
     }
     var n = {
       formato: FORMATO, version: 2,
-      meta: { dispositivo: null, ultimaCopia: '', copiaRecomendada: true, margen: 10, registro: [] },
+      meta: { dispositivo: null, ultimaCopia: '', copiaRecomendada: true, registro: [] },
       modalidades: v.modalidades || [], propios: v.propios || [],
       ingredientes: (v.ingredientes || []).map(function (i) {
         return r({ id: nid(i.id), nombre: i.nombre, unidad: i.unidad, categoria: i.categoria, alergenos: i.alergenos || [] });
@@ -198,7 +198,6 @@
     d.version = VERSION_DATOS;
     d.meta = d.meta || {};
     var m = d.meta;
-    if (m.margen == null) m.margen = 10;
     m.registro = m.registro || [];
     m.dispositivosConocidos = m.dispositivosConocidos || {};
     m.cartelDefecto = m.cartelDefecto || {};
@@ -792,7 +791,6 @@
     },
 
     ponerAjuste: function (clave, valor) {
-      if (clave === 'compra.margen' && D && D.meta) D.meta.margen = valor;
       return Datos.poner('ajustes', { id: clave, valor: valor });
     },
 

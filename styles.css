@@ -671,3 +671,8 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; justif
 /* ---------- 0.5.16: desayuno estándar ---------- */
 .des-fila .der { display: flex; align-items: center; gap: 6px; }
 .des-fila .entrada.peq { width: 90px; min-height: 36px; padding: 6px 8px; }
+
+/* 0.6.1 · aviso «por poco» en la compra y proveedores */
+.por-poco { margin-top: 4px; padding: 4px 8px; border-radius: 8px; background: var(--prov-suave); color: #6B4A10; font-size: 13px; font-weight: 600; }
+.tarjeta.prov .sub a { color: var(--pri); text-decoration: none; }
+.tarjeta.prov.inactivo { opacity: .6; }
