@@ -195,24 +195,22 @@
   }
   function cantPorPersona(n, unidad) { return num(n, 2) + ' ' + unidad; }
   function euros(n) { return Number(n || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'; }
-  function numPres(total, i) { return i && i.cantPres > 0 ? Math.ceil(total / i.cantPres - 1e-9) : 0; }
   /** Coste estimado de una línea de compra (presentaciones × precio), o null si falta el precio. */
-  function costeLinea(total, i) { var n = numPres(total, i); return n && i.precio > 0 ? n * i.precio : null; }
-  function enPresentacion(total, i) {
-    if (!i || !(i.cantPres > 0) || !i.presentacion) return '';
-    var n = Math.ceil(total / i.cantPres - 1e-9);
-    return n + ' × ' + i.presentacion;
-  }
-  /** 0.6.1: la última presentación se usa menos del 25 %: con una menos faltaría poco. */
-  function porPoco(total, i) {
-    if (!i || !(i.cantPres > 0) || !i.presentacion) return null;
-    var n = Math.ceil(total / i.cantPres - 1e-9); if (n < 2) return null;
-    var resto = total - (n - 1) * i.cantPres;
-    return resto / i.cantPres < 0.25 ? { n: n, faltan: resto } : null;
+  function costeLinea(total, i) { return i && i.precio > 0 && i.cantPres > 0 ? i.precio * total / i.cantPres : null; }   // 0.6.2: según lo necesario, sin redondear a presentaciones
+  /** 0.6.2: la compra no redondea a presentaciones; avisa cuando la necesidad encaja mal con la presentación.
+   *  Falta: con una presentación menos faltaría poco (menos del 25 % de una). Exceso: se necesita menos de media presentación. */
+  function ajustePres(total, i) {
+    if (!i || !(i.cantPres > 0) || !i.presentacion || !(total > 0)) return null;
+    var n = Math.ceil(total / i.cantPres - 1e-9), resto = total - (n - 1) * i.cantPres, sobra = n * i.cantPres - total;
+    if (n >= 2 && resto / i.cantPres < 0.25) return { tipo: 'falta', n: n, falta: resto, sobra: sobra };
+    if (n === 1 && total / i.cantPres < 0.5) return { tipo: 'exceso', n: 1, sobra: sobra };
+    return null;
   }
   function avisoPocoHtml(total, i) {
-    var p = porPoco(total, i); if (!p) return '';
-    return '<div class="por-poco no-imprimir">⚠︎ Por poco: con ' + (p.n - 1) + ' × ' + esc(i.presentacion) + ' faltarían ' + esc(cantidad(p.faltan, i.unidad)) + ' · mira si compensa ajustar</div>';
+    var p = ajustePres(total, i); if (!p) return '';
+    var u = function (x) { return esc(cantidad(x, i.unidad)); }, pr = esc(i.presentacion);
+    if (p.tipo === 'falta') return '<div class="por-poco no-imprimir">⚠︎ Falta por poco: con ' + (p.n - 1) + ' × ' + pr + ' faltan ' + u(p.falta) + '; con ' + p.n + ' sobran ' + u(p.sobra) + '</div>';
+    return '<div class="por-poco no-imprimir">⚠︎ Exceso: la presentación es ' + pr + ' y se necesita mucho menos (sobrarían ' + u(p.sobra) + ')</div>';
   }
   // ---------- Proveedores (0.6.1) ----------
   var CANALES = ['WhatsApp', 'Correo', 'Teléfono', 'En tienda', 'Web'];
@@ -2793,12 +2791,12 @@
       var g = porSec[sec].sort(function (a, b) { return ingrediente(a).nombre.localeCompare(ingrediente(b).nombre, 'es'); });
       html += '<div class="cat-cab">' + esc(sec) + '</div><div class="tarjeta fina">' + g.map(function (k) {
         var i = ingrediente(k), r = lineaCompra(eid, k), t = tot[k];
-        var pres = enPresentacion(t.total, i);
+        var pres = '';
         var cambioMarca = r.marcaRecibida && i.marca && norm(r.marcaRecibida) !== norm(i.marca);
         return '<div class="compra2' + (r.hecho ? ' hecho' : '') + (r.despensa === 'hay' ? ' tengo' : '') + '">' +
           '<div class="c-cab"><label class="c-hecho"><input type="checkbox" aria-label="Comprado" ' + (r.hecho ? 'checked' : '') + (bloq ? ' disabled' : '') + ' onchange="A.compra(\'' + jsq(eid) + '\',\'' + jsq(k) + '\',\'hecho\',this.checked)"></label>' +
           '<div class="c-nom"><span class="nom">' + esc(i.nombre) + '</span> ' + (i.alergenos.length ? iconosDe(i.alergenos, 'p') : '') +
-          '<div class="sub peq">Pedir: <b>' + esc(pres || cantidad(t.total, i.unidad)) + '</b>' + (costeLinea(t.total, i) != null ? ' · ≈ ' + euros(costeLinea(t.total, i)) : '') + (t.especial ? ' · incluye ración especial' : '') + (i.congelado ? ' · congelado' : '') + '</div>' +
+          '<div class="sub peq">Necesario: <b>' + esc(cantidad(t.total, i.unidad)) + '</b>' + (i.presentacion ? ' <span class="sub">(' + esc(i.presentacion) + ')</span>' : '') + (costeLinea(t.total, i) != null ? ' · ≈ ' + euros(costeLinea(t.total, i)) : '') + (t.especial ? ' · incluye ración especial' : '') + (i.congelado ? ' · congelado' : '') + '</div>' +
           avisoPocoHtml(t.total, i) + paraPlatosHtml(k, t) + '</div></div>' +
           '<div class="c-desp">' + DESPENSA.map(function (d) {
             return '<button class="chip-m ' + d.clase + (r.despensa === d.id ? ' activo' : '') + '"' + (bloq ? ' disabled' : '') + ' onclick="A.compra(\'' + jsq(eid) + '\',\'' + jsq(k) + '\',\'despensa\',\'' + d.id + '\')">' + d.txt + '</button>';
@@ -2844,7 +2842,7 @@
     Object.keys(porSec).sort(ordenCategoria).forEach(function (sec) {
       var g = porSec[sec].sort(function (a, b) { return a.i.nombre.localeCompare(b.i.nombre, 'es'); });
       html += '<div class="hc-dia">' + esc(sec) + '</div><table class="hc-tabla hc-compra"><thead>' + cab + '</thead><tbody>' + g.map(function (x) {
-        var pres = enPresentacion(x.t.total, x.i), cant = x.r.ajuste || pres || cantidad(x.t.total, x.i.unidad);
+        var cant = x.r.ajuste || cantidad(x.t.total, x.i.unidad);
         return '<tr><td class="hc-c">☐</td><td class="hc-c">☐</td><td>' + esc(x.i.nombre) + (x.t.especial ? ' <span class="hc-mod">ración especial</span>' : '') +
           (x.t.platos && x.t.platos.length ? '<div class="hc-para">Para: ' + esc(x.t.platos.map(paraTexto).join(' · ')) + '</div>' : '') +
           (x.r.nota ? '<div class="hc-nota">' + esc(x.r.nota) + '</div>' : '') + '</td><td>' + esc(cant) + '</td><td class="hc-boli">' + esc(x.i.marca || '') + '</td><td class="hc-boli">' +
@@ -2886,7 +2884,7 @@
       var i = ingrediente(k), r = lineaCompra(eid, k); if (!i) return;
       if (!r.despensa) sinRevisar++;
       if (r.despensa !== 'poco' && r.despensa !== 'comprar') return;
-      var linea = '• ' + i.nombre + ': ' + (r.ajuste || enPresentacion(tot[k].total, i) || cantidad(tot[k].total, i.unidad)) + (r.despensa === 'poco' ? ' (queda poco)' : '') + (r.nota ? ' — ' + r.nota : '');
+      var linea = '• ' + i.nombre + ': ' + (r.ajuste || cantidad(tot[k].total, i.unidad)) + (r.despensa === 'poco' ? ' (queda poco)' : '') + (r.nota ? ' — ' + r.nota : '');
       porSec[seccionDe(i)] = (porSec[seccionDe(i)] || []).concat([linea]);
     });
     Datos.lista('extras').filter(function (x) { return x.evento === eid && !x.hecho; }).forEach(function (x) {
