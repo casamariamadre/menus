@@ -748,6 +748,7 @@
         case 'menu-editar': marcarMenu('platos'); vMenuForm(a); break;
         case 'sugerencias': marcarMenu('mas'); vSugerencias(); break;
         case 'ayuda': marcarMenu('mas'); vAyuda(); break;
+        case 'guia': marcarMenu('mas'); vGuia(a); break;
         case 'gestor-demo': marcarMenu('mas'); if (HOJA) { ir('/mas'); break; } vGestorDemo(a); break;
         case 'personas': marcarMenu('mas'); vPersonas(a); break;
         case 'categorias': marcarMenu('mas'); vCategorias(); break;
@@ -1240,7 +1241,7 @@
 
 
   // ===== 0.5.13 · Vista reducida (cocineras y pinches) =====
-  var RUTAS_REDUCIDA = ['eventos', 'turnos', 'mas', 'hoja', 'ayuda', 'sugerencias'];
+  var RUTAS_REDUCIDA = ['eventos', 'turnos', 'mas', 'hoja', 'ayuda', 'guia', 'sugerencias'];
   function vistaReducida() {
     if (!HOJA || !Datos.haySesion()) return false;
     var p = (Datos.persona() || {}).papel;
@@ -3140,12 +3141,14 @@
         (st.pendientes ? ' · ' + plural(st.pendientes, 'cambio pendiente de guardar', 'cambios pendientes de guardar') : ' · todo guardado en la hoja') + '</span></span>' +
         '<button class="btn borde" onclick="A.salir()">Salir</button></div></div>';
       if (vistaReducida()) {
-        html += '<h3>App</h3><div class="tarjeta fina">' + fila('/sugerencias', 'Sugerencia o fallo', 'Anota lo que falla o falta') + fila('/ayuda', 'Ayuda (manual breve)', 'Cómo se usa la app') + '</div>';
+        html += '<h3>App</h3><div class="tarjeta fina">' + (veoGuia() ? fila('/guia', 'Guía de la app paso a paso', 'Calendario, turnos, menús y hoja de cocina') : fila('/ayuda', 'Ayuda (manual breve)', 'Cómo se usa la app')) +
+          fila('/sugerencias', 'Sugerencia o fallo', 'Anota lo que falla o falta') + '</div>';
         pintar(html); return;
       }
       if (esAdmin()) {
         html += '<h3>Administración</h3><div class="tarjeta fina">' +
           fila('/personas', 'Personas', 'Altas, papeles y claves') +
+          fila('/guia', 'Guía para las cocineras', 'La que ven ellas en Más (para revisarla)') +
           filaAcc('A.subirCatalogo()', 'Subir catálogo desde una copia JSON', 'Ingredientes, platos y menús de una copia de seguridad') +
           filaAcc('A.importarIng()', 'Importar ingredientes (Excel)', 'Desde el modelo con desplegables: crea los nuevos y actualiza los que ya existen') +
           fila('/categorias', 'Categorías de ingredientes', categorias().length + ' categorías · añadir, renombrar, ordenar y unificar con las secciones antiguas') +
@@ -3277,7 +3280,8 @@
     if (!HOJA) return true;
     var yo = yoTurnos();
     if (t.persona === yo.id) return false;                       // nadie se confirma a sí misma
-    if (quienConfirmaTurnos() === 'cualquiera') return yo.papel !== 'pinche';
+    // 0.6.3: entre compañeras solo se confirma si hay una sola apuntada (si hay dos, decide administración o la supervisora)
+    if (quienConfirmaTurnos() === 'cualquiera') return yo.papel !== 'pinche' && turnosDe(t.servicio).length <= 1;
     return yo.papel === 'supervisora' || yo.papel === 'administracion';
   }
   function libresProximos(dias) {
@@ -3459,7 +3463,7 @@
       var quien = x.et.turnos.length > 1 ? ' a ' + t.nombre : '';
       var btns = '';
       if (t.estado !== 'confirmado' && puedoConfirmarTurno(t)) btns += '<button class="btn ok" onclick="A.confirmarTurno(\'' + jsq(t.id) + '\')">Confirmar' + esc(quien) + '</button>';
-      if (t.persona !== yo.id && (esGestoraTurnos() || (t.estado !== 'confirmado' && puedoConfirmarTurno(t)))) {
+      if (t.persona !== yo.id && esGestoraTurnos()) {   // 0.6.3: solo administración y supervisora quitan a otra persona
         btns += '<button class="btn borde" onclick="A.devolverTurno(\'' + jsq(t.id) + '\')">Quitar a ' + esc(t.nombre) + '</button>';
       }
       if (btns) html += '<div class="fila-btns">' + btns + '</div>';
@@ -3479,6 +3483,7 @@
     }
     if (mio) acc += '<button class="btn borde ancho" onclick="A.soltarTurno(\'' + jsq(mio.id) + '\')">' + (x.et.turnos.length > 1 ? 'Retirarme' : 'Soltar este turno') + '</button>';
     if (esGestoraTurnos()) acc += '<button class="btn sec ancho" onclick="A.asignarTurno(\'' + jsq(s.id) + '\')">' + (x.et.estado === 'libre' ? 'Asignar a…' : 'Cambiar persona…') + '</button>';
+    acc += '<button class="btn sec ancho" onclick="A.ir(\'/hoja/' + jsq(e.id) + '\')">Ver menú y hoja de cocina</button>';   // 0.6.3: menú, raciones y alergias (solo consulta)
     if (acc) html += '<div class="acciones">' + acc + '</div>';
     if (hist.length > 1) {
       html += '<details class="hist-turno"><summary>Historial (' + hist.length + ')</summary><ul>' +
@@ -3677,7 +3682,7 @@
     },
     devolverTurno: function (tid) {
       var t = Datos.uno('turnos', tid);
-      if (!t || !(puedoConfirmarTurno(t) || (esGestoraTurnos() && t.persona !== yoTurnos().id))) { toast('No puedes cambiar este turno.'); return; }
+      if (!t || !(esGestoraTurnos() && t.persona !== yoTurnos().id)) { toast('Solo puedes cambiar tus turnos (o confirmar el de una compañera).'); return; }
       modal('¿Quitar a ' + t.nombre + '?', '<p>Se quita a <b>' + esc(t.nombre) + '</b> de este servicio' + (turnosDe(t.servicio).length > 1 ? '.' : ' y vuelve a quedar libre.') +
         ' Queda anotado con tu nombre para que lo podáis hablar.</p>' +
         '<label class="campo"><span>Motivo (opcional)</span><input class="entrada" id="dvMot" placeholder="Por ejemplo: ya lo tiene otra compañera"></label>' +
@@ -4131,6 +4136,32 @@
     pintar(html);
   }
 
+  // ---------- Guía paso a paso para las cocineras (0.6.3) ----------
+  function veoGuia() { var p = (Datos.persona() || {}).papel; return !HOJA || p === 'cocinera' || p === 'administracion'; }
+  var GUIA = [
+    { img: 'guia-01.webp', t: 'El calendario', p: ['Cambia de mes con las flechas; «Hoy» vuelve al mes actual.', 'Cada franja de color es un grupo. Tócala para ver su hoja de cocina (menús, raciones y alergias).', 'El número de un día: en rojo, comidas o cenas sin cocinera; en ámbar, por confirmar.', 'Toca un día para ver qué hay ese día.', '↻ trae lo último que hayan cambiado las demás.'] },
+    { img: 'guia-02.webp', t: 'Lo que hay un día', p: ['Los grupos de ese día. Tócalos para ver su hoja de cocina.', 'La comida y la cena: quién cocina, el menú y las raciones. Los colores al lado de cada plato son sus alérgenos.'] },
+    { img: 'guia-03.webp', t: 'La barra de abajo', p: ['Eventos: el calendario.', 'Turnos: el número son las comidas o cenas que necesitan a alguien.', 'Más: esta guía, avisar de un fallo y salir.'] },
+    { img: 'guia-04.webp', t: 'Turnos: el cuadrante', p: ['Míralo por grupos o por semanas; abre la semana y el día.', 'Cada comida o cena dice quién la hace. Tócala para ir a ese turno.', 'Verde: confirmado · ámbar: falta confirmar · rojo: sin cubrir · morado: pide ayuda.'] },
+    { img: 'guia-05.webp', t: 'Turnos: buscar uno', p: ['Todos, los libres, los tuyos o los que faltan por confirmar.', 'Abre el grupo, después el día y después la comida o la cena.', 'Las etiquetas de cada día dicen qué falta.'] },
+    { img: 'guia-06.webp', t: 'Apuntarte', p: ['En una comida o cena libre, pulsa «Me lo quedo».', '«Sin cocinera» quiere decir que está libre. Al apuntarte queda en ámbar hasta que una compañera te confirme.'] },
+    { img: 'guia-07.webp', t: 'Confirmar a una compañera', p: ['Si una compañera se ha apuntado, puedes confirmarla. El tuyo lo confirma otra.', 'Aquí se ve el último paso: quién se apuntó, quién confirmó y cuándo.'] },
+    { img: 'guia-08.webp', t: 'Tus turnos', p: ['En «Míos» están tus comidas y cenas.', 'Si no puedes ir: «Soltar este turno». Vuelve a quedar libre y lo ve todo el equipo.', 'Si necesitas una mano: «Solicitar ayuda» y elige el motivo.', '«Ver menú y hoja de cocina» abre lo que hay que preparar.'] },
+    { img: 'guia-09.webp', t: 'Echar una mano', p: ['Cuando una compañera pide ayuda sale en morado, con el motivo.', 'Pulsa «Yo ayudo» y queda anotado con tu nombre.'] },
+    { img: 'guia-10.webp', t: 'La hoja de cocina', p: ['Cada comida y cena: quién cocina, el menú, las raciones y las alergias (A, B, C… sin nombres).', 'Imprímela o guárdala en PDF.', 'Vuelve atrás con «‹».'] }
+  ];
+  function vGuia(n) {
+    if (!veoGuia()) { ir('/mas'); return; }
+    var i = Math.max(0, Math.min(GUIA.length - 1, (parseInt(n, 10) || 1) - 1)), g = GUIA[i];
+    titulo('Guía · ' + (i + 1) + ' de ' + GUIA.length, '/mas');
+    var html = '<div class="guia"><h2>' + esc(g.t) + '</h2>' +
+      '<div class="guia-img"><img src="ayuda/' + g.img + '" alt="' + esc(g.t) + '" loading="lazy"></div>' +
+      '<ol class="guia-pasos">' + g.p.map(function (x, k) { return '<li><span class="guia-n">' + (k + 1) + '</span><span>' + esc(x) + '</span></li>'; }).join('') + '</ol>' +
+      '<div class="guia-puntos">' + GUIA.map(function (_, k) { return '<button class="' + (k === i ? 'activo' : '') + '" aria-label="Paso ' + (k + 1) + '" onclick="A.ir(\'/guia/' + (k + 1) + '\')"></button>'; }).join('') + '</div>' +
+      '<div class="fila-btns guia-nav">' + (i > 0 ? '<button class="btn borde" onclick="A.ir(\'/guia/' + i + '\')">‹ Anterior</button>' : '<span></span>') +
+      (i < GUIA.length - 1 ? '<button class="btn" onclick="A.ir(\'/guia/' + (i + 2) + '\')">Siguiente ›</button>' : '<button class="btn" onclick="A.ir(\'/turnos\')">Ir a Turnos</button>') + '</div></div>';
+    pintar(html); window.scrollTo(0, 0);
+  }
   function vAyuda() {
     titulo('Ayuda', '/mas');
     var pasos = [

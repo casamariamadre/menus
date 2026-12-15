@@ -463,6 +463,18 @@
   }
 
   /** Mete en la copia local lo que devuelve «leer». completa = la primera lectura (sustituye todo). */
+  /** 0.6.3: lo que el puente ya pasó a las pestañas de archivo (borrado hace más de 30 días; comidas y cenas, solo si ya
+   *  pasaron) deja de ocupar memoria en el móvil. Sigue guardado en la hoja. */
+  function olvidarArchivados() {
+    var hace = new Date(Date.now() - 30 * 864e5).toISOString(), hoy = ahora().slice(0, 10);
+    COL_PUENTE.forEach(function (k) {
+      if (!Array.isArray(D[k])) return;
+      D[k] = D[k].filter(function (r) {
+        if (!r || !r.borrado || !(String(r.mod || '') < hace) || hayPendiente(k, r.id)) return true;
+        return k === 'servicios' && String(r.fecha || '') >= hoy;
+      });
+    });
+  }
   function aplicarLectura(res, completa) {
     var antesEventos = JSON.stringify(D.eventos || []);
     var n = 0;
@@ -504,6 +516,7 @@
       D.remoto.personaId = sesion.persona.id;
       guardarSesion();
     }
+    olvidarArchivados();
     aplicarMetaCompartida();
     completar(D);
     asegurarColPuente(D);
