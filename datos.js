@@ -552,6 +552,7 @@
     return R.leyendo;
   }
 
+  var autoFallidos = {};
   function procesarResultados(lote, res) {
     var porId = {};
     (res || []).forEach(function (r) { if (r && r.idCambio) porId[r.idCambio] = r; });
@@ -571,7 +572,8 @@
         avisar('aviso', { texto: 'Otra persona había cambiado «' + nombreRegistro(r.actual || c.registro) + '» antes que tú. Se ha dejado su versión; revisa y vuelve a hacer tu cambio si hace falta.' });
         cambio = true;
       } else if (r.estado === 'error') {
-        avisar('aviso', { texto: r.error || 'No se ha podido guardar un cambio.', error: true });
+        if (c.auto) autoFallidos[col + '|' + c.id] = true;     // 0.6.4: no se vuelve a intentar en esta sesión (evita el bucle)
+        avisar('aviso', { texto: r.error || 'No se ha podido guardar un cambio.', error: true, auto: !!c.auto });
         if (col !== 'eventos' && !hayPendiente(col, c.id)) {
           if (!c.modAnterior) quitarRegistroLocal(col, c.id);   // era nuevo: no existe en la hoja
           else {                                               // se vuelve a leer tal como está en la hoja
@@ -741,7 +743,10 @@
       return r && !r.borrado ? clonar(r) : null;
     },
 
-    poner: function (coleccion, registro) {
+    /** opciones.auto: guardado que hace la app sola (foto fija, «visto»): si el puente lo rechaza no se repite en esta sesión ni saca ventana. */
+    autoFallido: function (coleccion, id) { return !!autoFallidos[coleccion + '|' + id]; },
+
+    poner: function (coleccion, registro, opciones) {
       validarColeccion(coleccion);
       if (!registro || typeof registro !== 'object') throw new Error('Registro inválido');
       var reg = clonar(registro);
@@ -764,6 +769,7 @@
         mod: reg.mod,
         por: reg.por
       };
+      if (opciones && opciones.auto) cambio.auto = true;
       encolar(cambio);
       almacen().procesarCola(D);
       return clonar(reg);

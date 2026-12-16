@@ -507,7 +507,7 @@
       // Modo hoja: la primera vez que se ve un evento próximo se apunta su «visto» (se guarda en Estado del evento).
       if (HOJA && !e.visto && e.salida >= hoyT()) {
         e.visto = vistoDe(e);
-        Datos.poner('eventos', e);
+        if (!Datos.autoFallido || !Datos.autoFallido('eventos', e.id)) Datos.poner('eventos', e, { auto: true });
       }
       // Modo hoja: los eventos cerrados solo admiten la foto fija (el puente rechaza crear servicios o comensales).
       if (!(HOJA && eventoBloqueado(e))) {
@@ -515,9 +515,9 @@
       }
       if (eventoBloqueado(e)) {
         serviciosDe(e.id).forEach(function (s) {
-          if (!s.foto) {
+          if (!s.foto && !(Datos.autoFallido && Datos.autoFallido('servicios', s.id))) {   // 0.6.4: si el puente la rechazó, no se insiste
             s.foto = fotoServicio(s);
-            Datos.poner('servicios', s);
+            Datos.poner('servicios', s, { auto: true });
           }
         });
       }
@@ -4232,6 +4232,10 @@
   var avisosPend = [];
   function avisoPersona(d) {
     if (!d || !d.texto) return;
+    if (d.auto) {                                   // 0.6.4: un guardado automático rechazado no saca ventana; solo un aviso breve a administración
+      if (esAdmin()) toast('Guardado automático no aceptado: ' + d.texto);
+      return;
+    }
     if (avisosPend.indexOf(d.texto) < 0) avisosPend = avisosPend.concat([d.texto]);
     clearTimeout(avisoPersona._t);
     avisoPersona._t = setTimeout(function () {
