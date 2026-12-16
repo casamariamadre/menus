@@ -3689,11 +3689,12 @@
     return p ? { id: p.id, nombre: p.nombre || '¿?', papel: p.papel } : { id: 'demo', nombre: 'Yo', papel: 'administracion' };
   }
   function idTurno(sid, pid) { return 't-' + sid + '-' + pid; }
-  var cacheTurnos = null, cacheAyuda = null, cacheAyudaHecha = null;   // se vacían en cada render(): evita copiar la colección por cada servicio
+  var cacheTurnos = null, cacheAyuda = null, cacheAyudaHecha = null, cacheSol = null;   // se vacían en cada render(): evita copiar la colección por cada servicio
   function turnosDe(sid) {
     if (!cacheTurnos) {
-      cacheTurnos = {}; cacheAyuda = {}; cacheAyudaHecha = {};
+      cacheTurnos = {}; cacheAyuda = {}; cacheAyudaHecha = {}; cacheSol = {};
       Datos.lista('turnos').forEach(function (t) {
+        if (t.papel === 'solicitud') { (cacheSol[t.servicio] = cacheSol[t.servicio] || []).push(t); return; }   // 0.6.6: «Yo también lo quiero»
         if (t.papel === 'peticion') { if (t.estado === 'abierta') cacheAyuda[t.servicio] = t; else if (t.estado === 'atendida') cacheAyudaHecha[t.servicio] = t; return; }
         if ((t.papel || 'titular') !== 'titular') return;
         (cacheTurnos[t.servicio] = cacheTurnos[t.servicio] || []).push(t);
@@ -3743,7 +3744,31 @@
     });
     return cacheServTurnos.slice();
   }
-  function limpiarCacheTurnos() { cacheTurnos = null; cacheAyuda = null; cacheAyudaHecha = null; cacheServTurnos = null; }
+  function limpiarCacheTurnos() { cacheTurnos = null; cacheAyuda = null; cacheAyudaHecha = null; cacheSol = null; cacheServTurnos = null; }
+  // ===== 0.6.6 · «Yo también lo quiero»: solicitar un turno que ya tiene otra compañera =====
+  // Registro en «turnos»: id 'so-<servicio>-<persona>', papel 'solicitud', persona = quien lo pide, para = quien lo tiene,
+  // estado 'abierta' | 'cedida' | 'rechazada'. La que lo tiene responde (Cedérselo / Me lo quedo yo); administración o la supervisora pueden dárselo.
+  function idSolicitud(sid, pid) { return 'so-' + sid + '-' + pid; }
+  function solicitudesDe(sid) { turnosDe(sid); return (cacheSol[sid] || []).slice(); }
+  function miSolicitud(sid) { var yo = yoTurnos(); return solicitudesDe(sid).filter(function (x) { return x.persona === yo.id; })[0] || null; }
+  function puedoSolicitar(sid) {
+    var yo = yoTurnos(), et = estadoTurno(sid);
+    if (!HOJA || et.estado === 'libre') return false;
+    if (et.turnos.some(function (t) { return t.persona === yo.id; })) return false;
+    return !miSolicitud(sid);
+  }
+  /** Avisos de solicitudes para mí: me piden un turno mío (abiertas) o me han respondido. */
+  function solicitudesParaMi() {
+    var yo = yoTurnos(), out = [];
+    serviciosTurnos().forEach(function (s) {
+      solicitudesDe(s.id).forEach(function (x) {
+        var tengo = estadoTurno(s.id).turnos.some(function (t) { return t.persona === yo.id; });
+        if (x.estado === 'abierta' && tengo && x.persona !== yo.id) out.push({ s: s, x: x, tipo: 'me-piden' });
+        else if (x.persona === yo.id && x.estado !== 'abierta') out.push({ s: s, x: x, tipo: x.estado });
+      });
+    });
+    return out;
+  }
   /** libre · pendiente · confirmado · conflicto */
   function estadoTurno(sid) {
     var ts = turnosDe(sid);
@@ -3787,7 +3812,7 @@
     var b = $('#menu button[data-ir="turnos"]');
     if (!b) return;
     var n = 0;
-    try { n = (!HOJA || Datos.haySesion()) ? libresProximos(14) + ayudasProximas(14) : 0; } catch (e) { n = 0; }
+    try { n = (!HOJA || Datos.haySesion()) ? libresProximos(14) + ayudasProximas(14) + solicitudesParaMi().length : 0; } catch (e) { n = 0; }
     var s = $('.badge', b);
     if (!s) { s = document.createElement('span'); s.className = 'badge'; b.appendChild(s); }
     s.textContent = n > 99 ? '99+' : String(n);
@@ -3809,7 +3834,8 @@
     var yo = yoTurnos().nombre;
     function n(x) { return x === yo ? 'ti' : x; }
     var t = { asigna: 'Asignado a ' + p.de + ' por ' + n(p.por), apunta: 'Se apuntó ' + p.de, confirma: 'Confirmado a ' + p.de + ' por ' + n(p.por), suelta: 'Soltado por ' + p.de, quita: p.de + ' quitada por ' + n(p.por),
-      pide: 'Ayuda pedida por ' + n(p.por), atiende: 'Ayuda atendida por ' + n(p.por), retira: 'Petición de ayuda retirada por ' + n(p.por) }[p.tipo] || p.tipo;
+      pide: 'Ayuda pedida por ' + n(p.por), atiende: 'Ayuda atendida por ' + n(p.por), retira: 'Petición de ayuda retirada por ' + n(p.por),
+      solicita: n(p.por) + ' también lo quiere', cede: 'Cedido a ' + p.de + ' por ' + n(p.por), rechaza: n(p.por) + ' prefiere quedárselo', retiraSol: 'Solicitud retirada por ' + n(p.por) }[p.tipo] || p.tipo;
     if (p.tipo === 'apunta' && p.de === yo) t = 'Te apuntaste';
     if (p.tipo === 'suelta' && p.de === yo) t = 'Lo soltaste';
     return t + ' · ' + momento(p.en) + (p.motivo ? ' · «' + p.motivo + '»' : '');
@@ -3853,7 +3879,13 @@
       confirmar: function (x) { return x.et.estado === 'pendiente' || x.et.estado === 'conflicto'; }
     };
     var nombres = { cuadrante: 'Cuadrante', todos: 'Todos', libres: 'Libres', mios: 'Míos', confirmar: 'Por confirmar' };
-    var html = '<div class="tabs-turnos cinco">' + ['cuadrante', 'todos', 'libres', 'mios', 'confirmar'].map(function (k) {
+    var sols = solicitudesParaMi();
+    var avSol = sols.length ? '<div class="aviso-sol">' + sols.map(function (z) {
+      var q = cap(turnoN(z.s.turno)) + ' del ' + fechaCorta(z.s.fecha) + ' · ' + nombreEv(evento(z.s.evento));
+      var t = z.tipo === 'me-piden' ? '<b>' + esc(z.x.nombre) + '</b> también quiere tu ' + esc(q) : z.tipo === 'cedida' ? '<b>' + esc(z.x.paraNombre || '') + '</b> te ha cedido ' + esc(q) : '<b>' + esc(z.x.paraNombre || '') + '</b> prefiere quedarse ' + esc(q);
+      return '<button onclick="A.verTurno(\'' + jsq(z.s.id) + '\')"><span aria-hidden="true">🙋</span> ' + t + ' ›</button>';
+    }).join('') + '</div>' : '';
+    var html = avSol + '<div class="tabs-turnos cinco">' + ['cuadrante', 'todos', 'libres', 'mios', 'confirmar'].map(function (k) {
       var n = k === 'cuadrante' ? '' : todos.filter(filtros[k]).length;
       return '<button class="' + (pest === k ? 'activo' : '') + '" onclick="A.tabTurnos(\'' + k + '\')"><span>' + nombres[k] + '</span>' + (k === 'cuadrante' ? '' : '<span class="n">' + n + '</span>') + '</button>';
     }).join('') + '</div>';
@@ -3944,6 +3976,20 @@
       }
       if (btns) html += '<div class="fila-btns">' + btns + '</div>';
     });
+    // 0.6.6: solicitudes «Yo también lo quiero»
+    solicitudesDe(s.id).forEach(function (so) {
+      var tengo = !!mio, esMia = so.persona === yo.id;
+      var txtE = so.estado === 'abierta' ? (esMia ? 'Lo has pedido: espera la respuesta de ' + (so.paraNombre || 'tu compañera') : so.nombre + ' también lo quiere')
+        : so.estado === 'cedida' ? (esMia ? (so.paraNombre || 'Tu compañera') + ' te lo ha cedido' : 'Cedido a ' + so.nombre) : (esMia ? (so.paraNombre || 'Tu compañera') + ' prefiere quedárselo' : so.nombre + ' lo pidió; ' + (so.paraNombre || '') + ' se lo queda');
+      html += '<div class="caja-sol"><b><span aria-hidden="true">🙋</span> ' + esc(txtE) + '</b>' + (so.motivo ? '<span>«' + esc(so.motivo) + '»</span>' : '') + (so.respuesta ? '<span>Respuesta: «' + esc(so.respuesta) + '»</span>' : '') + '<span class="sub">' + esc(momento(so.pedidaEn)) + '</span>';
+      var bS = '';
+      if (so.estado === 'abierta' && tengo) bS += '<button class="btn ok" onclick="A.cederTurno(\'' + jsq(so.id) + '\')">Cedérselo</button><button class="btn borde" onclick="A.rechazarSol(\'' + jsq(so.id) + '\')">Me lo quedo yo</button>';
+      if (so.estado === 'abierta' && esGestoraTurnos() && !tengo) bS += '<button class="btn sec" onclick="A.darleTurno(\'' + jsq(so.id) + '\')">Dárselo a ' + esc(so.nombre) + '</button>';
+      if (esMia && so.estado === 'cedida' && x.et.estado === 'libre') bS += '<button class="btn ok" onclick="A.meLoQuedo(\'' + jsq(s.id) + '\')">Me lo quedo</button>';
+      if (esMia) bS += '<button class="btn borde" onclick="A.retirarSol(\'' + jsq(so.id) + '\')">' + (so.estado === 'abierta' ? 'Retirar mi solicitud' : 'Entendido') + '</button>';
+      if (bS) html += '<div class="fila-btns">' + bS + '</div>';
+      html += '</div>';
+    });
     var ay = x.ay, hecha = ayudaHecha(s.id);
     if (ay) {
       html += '<div class="caja-ayuda"><b><span aria-hidden="true">✋</span> Pide ayuda ' + esc(ay.persona === yo.id ? '(tú)' : ay.nombre) + '</b>' +
@@ -3957,6 +4003,7 @@
       if (hecha) html += '<span class="ayuda-hecha"><span aria-hidden="true">✋</span> Ayuda: ' + esc(hecha.atendidaPor || '¿?') + ' (atendida)</span>';
       if (puedoPedirAyuda(s.id)) acc += '<button class="btn borde ancho" onclick="A.pedirAyuda(\'' + jsq(s.id) + '\')">Solicitar ayuda</button>';
     }
+    if (puedoSolicitar(s.id)) acc += '<button class="btn sec ancho" onclick="A.solicitarTurno(\'' + jsq(s.id) + '\')">Yo también lo quiero</button>';
     if (mio) acc += '<button class="btn borde ancho" onclick="A.soltarTurno(\'' + jsq(mio.id) + '\')">' + (x.et.turnos.length > 1 ? 'Retirarme' : 'Soltar este turno') + '</button>';
     if (esGestoraTurnos()) acc += '<button class="btn sec ancho" onclick="A.asignarTurno(\'' + jsq(s.id) + '\')">' + (x.et.estado === 'libre' ? 'Asignar a…' : 'Cambiar persona…') + '</button>';
     acc += '<button class="btn sec ancho" onclick="A.ir(\'/hoja/' + jsq(e.id) + '\')">Ver menú y hoja de cocina</button>';   // 0.6.3: menú, raciones y alergias (solo consulta)
@@ -4119,9 +4166,70 @@
         cerrar(); toast('Asignado a ' + p.nombre + '.'); render();
       };
     },
+    // ---- 0.6.6: «Yo también lo quiero» ----
+    solicitarTurno: function (sid) {
+      if (!puedoSolicitar(sid)) { toast('No puedes pedir este turno.'); return; }
+      var s = servicio(sid), e = s ? evento(s.evento) : null, et = estadoTurno(sid), tit = et.turnos[0];
+      modal('Yo también lo quiero', '<p><b>' + esc(s ? cap(turnoN(s.turno) + ' del ' + fechaLarga(s.fecha)) + (e ? ' · ' + nombreEv(e) : '') : '') + '</b></p>' +
+        '<p class="sub">Lo tiene ' + esc(et.turnos.map(function (t) { return t.nombre + (t.estado === 'confirmado' ? ' (confirmado)' : ''); }).join(' y ')) + '. Le llega el aviso y puede cedértelo o quedárselo; también lo puede decidir la supervisora o administración.</p>' +
+        '<label class="campo"><span>Motivo (opcional)</span><input class="entrada" id="soMot" placeholder="Por ejemplo: me cuadra mejor ese día"></label>' +
+        '<div class="fila-btns"><button class="btn borde" onclick="A.cerrar()">Cancelar</button><button class="btn" id="soOk">Pedirlo</button></div>');
+      $('#soOk').onclick = function () {
+        var yo = yoTurnos(), mot = $('#soMot').value.trim(), id = idSolicitud(sid, yo.id), antes = Datos.unoTodo('turnos', id);
+        Datos.poner('turnos', { id: id, servicio: sid, persona: yo.id, nombre: yo.nombre, papel: 'solicitud', estado: 'abierta', para: tit.persona, paraNombre: tit.nombre,
+          motivo: mot, pedidaEn: ahora(), respuesta: '', respondidaEn: '', respondidaPor: '', pasos: conPaso(antes, 'solicita', mot) });
+        cerrar(); toast('Pedido. ' + tit.nombre + ' lo verá en Turnos.'); render();
+      };
+    },
+    cederTurno: function (soid) {
+      var so = Datos.uno('turnos', soid), yo = yoTurnos(); if (!so) return;
+      var mio = turnosDe(so.servicio).filter(function (t) { return t.persona === yo.id; })[0];
+      if (!mio) { toast('Ya no tienes este turno.'); return; }
+      confirmar('Le cedes el turno a ' + so.nombre + ': tu turno se suelta y ' + so.nombre + ' podrá quedárselo. Queda anotado.', 'Cedérselo', function () {
+        Datos.borrar('turnos', mio.id, { motivo: 'Cedido a ' + so.nombre, soltadoEn: ahora(), pasos: conPaso(mio, 'suelta', 'Cedido a ' + so.nombre) });
+        so.estado = 'cedida'; so.respondidaPor = yo.nombre; so.respondidaEn = ahora(); so.pasos = conPaso(so, 'cede');
+        Datos.poner('turnos', so); toast('Cedido. ' + so.nombre + ' lo verá en Turnos.'); render();
+      });
+    },
+    rechazarSol: function (soid) {
+      var so = Datos.uno('turnos', soid); if (!so) return;
+      modal('Te lo quedas', '<p>' + esc(so.nombre) + ' verá que prefieres quedártelo.</p><label class="campo"><span>Respuesta (opcional)</span><input class="entrada" id="reMot" placeholder="Por ejemplo: ya lo tengo organizado"></label>' +
+        '<div class="fila-btns"><button class="btn borde" onclick="A.cerrar()">Cancelar</button><button class="btn" id="reOk">Me lo quedo yo</button></div>');
+      $('#reOk').onclick = function () {
+        var yo = yoTurnos(), mot = $('#reMot').value.trim();
+        so.estado = 'rechazada'; so.respuesta = mot; so.respondidaPor = yo.nombre; so.respondidaEn = ahora(); so.pasos = conPaso(so, 'rechaza', mot);
+        Datos.poner('turnos', so); cerrar(); toast('Respondido.'); render();
+      };
+    },
+    darleTurno: function (soid) {
+      if (!esGestoraTurnos()) return;
+      var so = Datos.uno('turnos', soid); if (!so) return;
+      var et = estadoTurno(so.servicio);
+      confirmar('Se le da el turno a ' + so.nombre + ' (confirmado) y se quita a ' + et.turnos.map(function (t) { return t.nombre; }).join(' y ') + '. Queda anotado con tu nombre.', 'Dárselo', function () {
+        var yo = yoTurnos().nombre, mot = 'Lo pidió ' + so.nombre;
+        et.turnos.forEach(function (t) { Datos.borrar('turnos', t.id, { quitadoPor: yo, quitadoEn: ahora(), motivo: mot, pasos: conPaso(t, 'quita', mot) }); });
+        var id = idTurno(so.servicio, so.persona), antes = Datos.unoTodo('turnos', id);
+        Datos.poner('turnos', { id: id, servicio: so.servicio, persona: so.persona, nombre: so.nombre, papel: 'titular', estado: 'confirmado',
+          confirmadoPor: yo, confirmadoEn: ahora(), asignadoPor: yo, motivo: mot, apuntadoEn: ahora(), pasos: conPaso(antes, 'asigna', mot) });
+        Datos.borrar('turnos', so.id, { cerradaPor: yo, pasos: conPaso(so, 'cede') });
+        toast('Turno dado a ' + so.nombre + '.'); render();
+      });
+    },
+    retirarSol: function (soid) {
+      var so = Datos.uno('turnos', soid); if (!so) return;
+      Datos.borrar('turnos', so.id, { pasos: so.estado === 'abierta' ? conPaso(so, 'retiraSol') : so.pasos });
+      render();
+    },
+    verTurno: function (sid) {
+      var s = servicio(sid); if (!s) return;
+      estado.tabTurnos = 'todos'; estado.agrTurnos = 'evento';
+      var ab = { n1: 'e:' + s.evento, n2: 'e:' + s.evento + '|' + s.fecha, serv: sid };
+      if (rutaActual() === '/turnos') { estado.arbolTurnos = ab; render(); } else { estado.abrirTurno = ab; ir('/turnos'); }
+    },
     meLoQuedo: function (sid) {
       var yo = yoTurnos(), et = estadoTurno(sid), id = idTurno(sid, yo.id);
       if (et.turnos.some(function (t) { return t.persona === yo.id; })) { toast('Ya estás apuntada.'); return; }
+      var miSo = miSolicitud(sid); if (miSo) Datos.borrar('turnos', miSo.id, { pasos: miSo.pasos });   // 0.6.6: la solicitud se cierra al quedárselo
       var antes = Datos.unoTodo('turnos', id);
       Datos.poner('turnos', { id: id, servicio: sid, persona: yo.id, nombre: yo.nombre, papel: 'titular', estado: 'pendiente', motivo: '', apuntadoEn: ahora(), pasos: conPaso(antes, 'apunta') });
       toast(et.turnos.length ? 'Apuntada. Ojo: ya había otra persona; hay que decidir quién.' : 'Apuntada. Falta que lo confirmen.');
