@@ -424,6 +424,7 @@
   }
 
   function sesionCaducada(mensaje) {
+    if (!sesion) return;                         // 0.6.5: ya se había salido; una respuesta tardía no repinta «Entrar»
     sesion = null;
     quitarClave(claveSesion());
     pararRelojes();

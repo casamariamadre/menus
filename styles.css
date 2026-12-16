@@ -688,3 +688,17 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; justif
 .guia-puntos button { width: 9px; height: 9px; border-radius: 50%; border: 0; padding: 0; background: #d8cfc9; }
 .guia-puntos button.activo { background: #E0662B; width: 22px; border-radius: 5px; }
 .guia-nav { justify-content: space-between; }
+
+/* 0.6.5 · Salir: giro pequeño en el botón y fundido de la pantalla */
+.giro-peq { display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: giro .8s linear infinite; }
+#vista { transition: opacity .35s ease; }
+body.saliendo #vista { opacity: .35; pointer-events: none; }
+/* 0.6.5 · Formatos de compra y alérgenos */
+.fila.formato { align-items: center; gap: 8px; }
+.fila.formato.inactivo { opacity: .55; }
+.acciones-mini { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.pedir-a { display: block; margin-top: 4px; }
+.pedir-a select { font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--borde, #ddd); border-radius: 6px; background: transparent; max-width: 100%; }
+.al-ok { color: var(--ok, #2e7d32); margin: 0 2px 10px; }
+.hc-duda { border-left: 3px solid #E0A12B; padding-left: 8px; }
+#iParec a { color: inherit; text-decoration: underline; }
