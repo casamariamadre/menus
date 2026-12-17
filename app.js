@@ -1181,6 +1181,81 @@
     inp.oninput = pinta; pinta();
   }
 
+  /**
+   * 0.6.7: campo de texto con lista propia (igual en ordenador, móvil y tablet; la lista del navegador no se abre en todos los móviles).
+   * Al tocar el campo o la flecha salen todas las opciones; al escribir se filtran (sin acentos). Se puede escribir un valor nuevo.
+   */
+  function desplegable(inpId, opciones) {
+    var inp = $('#' + inpId); if (!inp) return;
+    var caja = document.createElement('div'), flecha = document.createElement('button'), lista = document.createElement('div');
+    var marcada = -1, filtrar = false;
+    caja.className = 'desp';
+    inp.parentNode.insertBefore(caja, inp); caja.appendChild(inp);
+    flecha.type = 'button'; flecha.className = 'desp-flecha'; flecha.tabIndex = -1; flecha.textContent = '▾'; flecha.setAttribute('aria-label', 'Ver la lista');
+    lista.className = 'desp-lista'; lista.id = inpId + '-lista'; lista.hidden = true; lista.setAttribute('role', 'listbox');
+    caja.appendChild(flecha); caja.appendChild(lista);
+    inp.setAttribute('autocomplete', 'off'); inp.setAttribute('role', 'combobox'); inp.setAttribute('aria-autocomplete', 'list');
+    inp.setAttribute('aria-controls', lista.id); inp.setAttribute('aria-expanded', 'false');
+    function botones() { return lista.querySelectorAll('[data-v]'); }
+    function cerrarLista() { lista.hidden = true; marcada = -1; inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant'); }
+    function pinta() {
+      var t = inp.value.trim(), q = filtrar ? norm(t) : '', todas = opciones();
+      var l = todas.filter(function (o) { return !q || norm(o).indexOf(q) >= 0; });
+      marcada = -1; inp.removeAttribute('aria-activedescendant');
+      if (!todas.length) { cerrarLista(); return; }
+      lista.innerHTML = l.map(function (o, n) {
+        var si = norm(o) === norm(t);
+        return '<button type="button" tabindex="-1" role="option" class="res-bus' + (si ? ' puesta' : '') + '" id="' + lista.id + '-' + n + '" aria-selected="' + si + '" data-v="' + esc(o) + '">' + esc(o) + '</button>';
+      }).join('') || '<p class="sub peq">No está en la lista: se guardará «' + esc(t) + '».</p>';
+      lista.hidden = false; lista.scrollTop = 0; inp.setAttribute('aria-expanded', 'true');
+    }
+    function abrir() {
+      filtrar = false; pinta(); if (lista.hidden) return;
+      var p = lista.querySelector('.puesta'); if (p) lista.scrollTop = p.offsetTop;
+      aLaVista(); setTimeout(aLaVista, 350);   // otra vez cuando ya ha salido el teclado del móvil
+    }
+    // Si la lista queda tapada (barra de abajo o teclado), sube el campo
+    function aLaVista() {
+      if (lista.hidden || !document.contains(lista)) return;
+      var vv = window.visualViewport, alto = vv ? vv.offsetTop + vv.height : window.innerHeight, m = $('#menu');
+      if (m && !m.hidden && !inp.closest('.modal')) alto = Math.min(alto, m.getBoundingClientRect().top || alto);
+      if (lista.getBoundingClientRect().bottom > alto) caja.scrollIntoView({ block: 'start' });
+    }
+    function elegir(v) {
+      inp.value = v; cerrarLista();
+      if (inp.oninput) inp.oninput.call(inp);
+      inp.blur();   // en el móvil, esconde el teclado
+    }
+    function marca(n) {
+      var bs = botones(); if (!bs.length) return;
+      if (bs[marcada]) bs[marcada].classList.remove('marcada');
+      marcada = (n + bs.length) % bs.length;
+      bs[marcada].classList.add('marcada'); bs[marcada].scrollIntoView({ block: 'nearest' }); inp.setAttribute('aria-activedescendant', bs[marcada].id);
+    }
+    inp.addEventListener('focus', abrir);
+    inp.addEventListener('click', function () { if (lista.hidden) abrir(); });
+    inp.addEventListener('input', function () { filtrar = true; pinta(); });
+    inp.addEventListener('blur', cerrarLista);
+    inp.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); if (lista.hidden) abrir();
+        marca(e.key === 'ArrowDown' ? marcada + 1 : marcada < 0 ? -1 : marcada - 1);
+      } else if (e.key === 'Enter' && !lista.hidden) { e.preventDefault(); var b = botones()[marcada]; if (b) elegir(b.getAttribute('data-v')); else cerrarLista(); }
+      else if (e.key === 'Escape' && !lista.hidden) { e.stopPropagation(); cerrarLista(); }
+    });
+    // Tocar la flecha o la lista no quita el foco del campo (si no, se cerraría antes de elegir)
+    flecha.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    lista.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    flecha.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (!lista.hidden) cerrarLista(); else if (document.activeElement === inp) abrir(); else inp.focus();
+    });
+    lista.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();   // está dentro de la etiqueta del campo: que no vuelva a abrirse
+      var b = e.target.closest('[data-v]'); if (b) elegir(b.getAttribute('data-v'));
+    });
+  }
+
   // 0.5.10: proponer alérgenos al dar de alta un producto
   var AL_NATURAL = [
     ['gluten', /(^| )(trigo|harina|pan|panes|pan rallado|pasta|macarrones?|espaguetis?|fideos?|tallarines|lasana|canelones|cebada|centeno|avena|espelta|cuscus|semola|galletas?|bizcochos?|rebozad[oa]s?|empanad[oa]s?|picatostes|croutons?|seitan)( |$)/, /(maiz|arroz|garbanzo|sin gluten)/],
@@ -2727,7 +2802,7 @@
         return '<button class="chip' + (b.unidad === u ? ' activo' : '') + '" onclick="A.unidadIng(\'' + u + '\')">' + u + '</button>';
       }).join('') + '</div>' +
       '<label class="campo"><span>Categoría</span><select class="entrada" id="iCat">' + categoriasConUsadas([{ categoria: b.categoria }]).map(function (c) { return '<option' + (b.categoria === c ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select></label>' +
-      '<label class="campo"><span>Familia <span class="sub peq">(agrupa en la lista: Merluza, Tomate…)</span></span><input class="entrada" id="iFam" list="lFam" value="' + esc(b.familia || '') + '" placeholder="(opcional)"><datalist id="lFam">' + familiasIng().map(function (f) { return '<option value="' + esc(f) + '">'; }).join('') + '</datalist></label>' +
+      '<label class="campo"><span>Familia <span class="sub peq">(agrupa en la lista: Merluza, Tomate…)</span></span><input class="entrada" id="iFam" value="' + esc(b.familia || '') + '" placeholder="(opcional)"></label>' +
       '<div id="iParec" class="sub peq"></div></div>';
     html += '<h3>Compra · formato habitual</h3><div class="tarjeta">' +
       '<div class="dos"><label class="campo"><span>Presentación</span><input class="entrada" id="iPres" value="' + esc(b.presentacion) + '" placeholder="lata de 3 kg"></label>' +
@@ -2756,6 +2831,7 @@
     parecidos();
     $('#iNom').oninput = function () { b.nombre = this.value; parecidos(); };
     $('#iFam').oninput = function () { b.familia = this.value; };
+    desplegable('iFam', familiasIng);
     $('#iCat').onchange = function () { b.categoria = this.value; };
     $('#iPres').oninput = function () { b.presentacion = this.value; };
     $('#iCantPres').oninput = function () { b.cantPres = parseFloat(String(this.value).replace(',', '.')) || 0; };
@@ -3336,11 +3412,11 @@
     modal(x ? 'Línea libre' : 'Nueva línea libre',
       '<label class="campo"><span>Qué</span><input class="entrada" id="xTxt" value="' + esc(x ? x.texto : '') + '" placeholder="Fruta variada"></label>' +
       '<div class="dos"><label class="campo"><span>Cantidad</span><input class="entrada" id="xCant" value="' + esc(x ? x.cantidad : '') + '" placeholder="para 37 × 3 servicios"></label>' +
-      '<label class="campo"><span>Sección</span><input class="entrada" id="xSec" list="secciones2" value="' + esc(x ? x.seccion : '') + '"></label></div>' +
-      '<datalist id="secciones2">' + categorias().map(function (s) { return '<option value="' + s + '">'; }).join('') + '</datalist>' +
+      '<label class="campo"><span>Sección</span><input class="entrada" id="xSec" value="' + esc(x ? x.seccion : '') + '"></label></div>' +
       '<label class="campo"><span>Tipo</span><select class="entrada" id="xOri"><option value="eleccion"' + (x && x.origen === 'eleccion' ? ' selected' : '') + '>A elección de cocina</option><option value="otros"' + (x && x.origen === 'otros' ? ' selected' : '') + '>Fuera de menú (desayunos, meriendas, despensa)</option></select></label>' +
       '<label class="campo"><span>Nota</span><input class="entrada" id="xNota" value="' + esc(x ? x.nota : '') + '"></label>' +
       '<p class="error-txt" id="xErr" hidden></p><div class="fila-btns">' + (x ? '<button class="btn peligro" id="xBorrar">Quitar</button>' : '') + '<button class="btn" id="xOk">Guardar</button></div>');
+    desplegable('xSec', categorias);
     $('#xOk').onclick = function () {
       var t = $('#xTxt').value.trim();
       if (!t) { var er = $('#xErr'); er.textContent = 'Escribe qué hay que comprar.'; er.hidden = false; return; }
