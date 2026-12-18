@@ -554,7 +554,37 @@
   }
 
   var autoFallidos = {};
+  /**
+   * 0.6.10: lo que sale en un envío. Nunca dos cambios del mismo registro a la vez: el segundo necesita la fecha que la hoja
+   * da al primero (si no, el puente lo toma por un cambio de otra persona). Se corta ahí, sin alterar el orden, y sigue en el envío siguiente.
+   */
+  function siguienteLote() {
+    var vistos = {}, lote = [];
+    for (var i = 0; i < cola.length && lote.length < LOTE; i++) {
+      var k = cola[i].coleccion + '|' + cola[i].id;
+      if (vistos[k]) break;
+      vistos[k] = true; lote.push(cola[i]);
+    }
+    return lote;
+  }
+  /** 0.6.10: ¿es el mismo contenido? Sin mirar fecha ni autor, y sin distinguir vacío de ausente. */
+  function mismoContenido(a, b) {
+    function limpio(v) {
+      if (v === undefined || v === null || v === '' || v === false) return null;
+      if (Array.isArray(v)) return v.length ? v.map(limpio) : null;
+      if (typeof v === 'object') {
+        var o = {}, n = 0;
+        Object.keys(v).sort().forEach(function (k) { var x = limpio(v[k]); if (x !== null) { o[k] = x; n++; } });
+        return n ? o : null;
+      }
+      return v;
+    }
+    function base(x) { var o = {}; Object.keys(x || {}).forEach(function (k) { if (k !== 'mod' && k !== 'por') o[k] = x[k]; }); return JSON.stringify(limpio(o)); }
+    return base(a) === base(b);
+  }
+  function siguienteMio(col, id) { return cola.filter(function (o) { return o.coleccion === col && o.id === id; })[0] || null; }
   function procesarResultados(lote, res) {
+    var ponerseAlDia = false;
     var porId = {};
     (res || []).forEach(function (r) { if (r && r.idCambio) porId[r.idCambio] = r; });
     var cambio = false, releer = '';
@@ -568,11 +598,16 @@
         var l = D[col] || [], i = indicePorId(l, c.id);
         if (i >= 0 && l[i].mod === c.mod) { l[i].mod = r.mod; if (nombre) l[i].por = nombre; }
         cola.forEach(function (o) { if (o.coleccion === col && o.id === c.id) o.modAnterior = r.mod; });
+      } else if (r.estado === 'conflicto' && c.previo && r.actual && mismoContenido(c.previo, r.actual)) {
+        // 0.6.10: lo que hay en la hoja es mi propio cambio anterior (su respuesta se perdió): se repite con la fecha buena
+        delete c.previo; c.modAnterior = r.actual.mod;
+        cola.unshift(c);
       } else if (r.estado === 'conflicto') {
         if (col !== 'eventos' && r.actual) ponerRegistroLocal(col, clonar(r.actual));
         avisar('aviso', { texto: 'Otra persona había cambiado «' + nombreRegistro(r.actual || c.registro) + '» antes que tú. Se ha dejado su versión; revisa y vuelve a hacer tu cambio si hace falta.' });
         cambio = true;
       } else if (r.estado === 'error') {
+        var sig = siguienteMio(col, c.id); if (sig) sig.modAnterior = c.modAnterior;   // 0.6.10: el rechazado no llegó a la hoja
         if (c.auto) autoFallidos[col + '|' + c.id] = true;     // 0.6.4: no se vuelve a intentar en esta sesión (evita el bucle)
         avisar('aviso', { texto: r.error || 'No se ha podido guardar un cambio.', error: true, auto: !!c.auto });
         if (col !== 'eventos' && !hayPendiente(col, c.id)) {
@@ -584,18 +619,22 @@
         }
         cambio = true;
       }
-      // 'repetido': ya estaba aplicado; solo se quita de la cola.
+      else if (r.estado === 'repetido') {                  // ya estaba aplicado (se perdió la respuesta); 0.6.10: falta saber su fecha en la hoja
+        var s2 = siguienteMio(col, c.id);
+        if (s2) s2.previo = clonar(c.registro); else ponerseAlDia = true;
+      }
     });
     escribirColaLocal(cola);
     guardarCopiaLocal();
     if (cambio) avisar('datos', { cambio: true });
     if (releer) leer(releer);
+    else if (ponerseAlDia) leer();
   }
 
   function enviar() {
     clearTimeout(R.tEnvio);
     if (!modoHoja() || !sesion || R.enviando || !cola.length) return Promise.resolve();
-    var lote = cola.slice(0, LOTE);
+    var lote = siguienteLote();
     R.enviando = true;
     avisar('estado');
     return pedir('cambios', {
