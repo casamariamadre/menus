@@ -611,6 +611,35 @@ details.pasos summary { cursor: pointer; font-weight: 600; min-height: 28px; dis
 details.pasos summary::-webkit-details-marker { display: none; }
 details.pasos summary::before { content: '▸'; margin-right: 8px; color: var(--pri); }
 details.pasos[open] summary::before { content: '▾'; }
+/* 0.7.0: compra por proveedor, precios y tabla de ingredientes */
+.prov-envio { margin: 2px 6px 8px; padding: 8px 10px; background: var(--fondo); border-radius: 10px; }
+.prov-envio > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.prov-envio .btn { flex: 0 0 auto; text-decoration: none; }
+.sec-prov { margin: 10px 6px 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--texto-2); }
+.hc-prov { font-size: 13px; margin: 0 0 6px; }
+.hoja-prov + .hoja-prov { margin-top: 16px; }
+.precio-ing { padding: 4px 0 10px; border-bottom: 1px solid var(--linea); }
+.precio-ing:last-child { border-bottom: 0; }
+.precio-ing .enlace { padding: 6px 0 2px; min-height: 36px; }
+.precio-f { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 3px 0; font-size: 14px; }
+.precio-f b { white-space: nowrap; }
+.tabla-filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.tabla-ing { overflow: auto; max-height: 72vh; background: #fff; border: 1px solid var(--linea); border-radius: 10px; }
+.tabla-ing table { border-collapse: collapse; font-size: 14px; }
+.tabla-ing th { position: sticky; top: 0; z-index: 2; background: var(--pri-suave); text-align: left; font-size: 12px; padding: 8px 6px; white-space: nowrap; }
+.tabla-ing td { border-top: 1px solid var(--linea); padding: 2px 3px; white-space: nowrap; }
+.tabla-ing td.nom { position: sticky; left: 0; z-index: 1; background: #fff; }
+.tabla-ing th:first-child { left: 0; z-index: 3; }
+.tabla-ing td input:not([type=checkbox]), .tabla-ing td select { border: 1px solid transparent; background: transparent; font: inherit; color: inherit; padding: 7px 5px; width: 130px; min-height: 36px; border-radius: 6px; }
+.tabla-ing td.nom input { width: 160px; font-weight: 600; }
+.tabla-ing td input.n { width: 74px; text-align: right; }
+.tabla-ing td select { width: 150px; }
+.tabla-ing td.c { text-align: center; }
+.tabla-ing td a { display: inline-block; padding: 6px 8px; color: var(--pri); font-weight: 700; text-decoration: none; }
+.tabla-ing td input:focus, .tabla-ing td select:focus { outline: none; border-color: var(--pri); background: #fff; }
+.tabla-ing tr.falta td { background: var(--prov-suave); }
+.tabla-ing tr.bien td.nom { box-shadow: inset 3px 0 0 #2E7D4F; }
+@media print { .hoja-prov + .hoja-prov { break-before: page; page-break-before: always; margin-top: 0; } }
 .plazo-num { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .plazo-num .entrada { width: 70px; text-align: center; margin: 0; }
 .semana-nec { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
