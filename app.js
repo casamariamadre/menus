@@ -1745,13 +1745,16 @@
     l.forEach(function (s) { if (!ini[s.evento]) ini[s.evento] = s.fecha; });
     return l.filter(function (s) { return ini[s.evento] <= fin; });
   }
-  function txtPeriodo() { return 'Del ' + fechaCorta(hoyT()) + ' al ' + fechaCorta(finCuad()); }
-  function selectorSemanas() {
-    var n = semCuad();
-    return '<div class="sem-cuad"><span class="sub" id="semTit">Semanas</span><div class="segmento peq sems" role="group" aria-labelledby="semTit">' + [1, 2, 3, 4].map(function (k) {
-      return '<button class="' + (n === k ? 'activo' : '') + '" aria-pressed="' + (n === k) + '" onclick="A.semCuad(' + k + ')">' + k + '</button>';
-    }).join('') + '<button class="' + (n > 4 ? 'activo' : '') + '" aria-pressed="' + (n > 4) + '" onclick="A.semCuadOtro()">' + (n > 4 ? n + ' ✎' : 'Otro…') + '</button></div></div>' +
-      '<p class="sub peq periodo">' + esc(txtPeriodo()) + '</p>';
+  function finTxt() { var f = finCuad(); return fechaCorta(f) + (f.slice(0, 4) !== hoyT().slice(0, 4) ? ' ' + f.slice(0, 4) : ''); }   // con año si se pasa de año
+  function txtPeriodo() { return 'Del ' + fechaCorta(hoyT()) + ' al ' + finTxt(); }
+  /** Cuadro «Cuadrante» de la barra de Turnos: título, fechas que se ven y desplegable de semanas. */
+  function cabCuadrante(activo) {
+    var n = semCuad(), ops = [1, 2, 3, 4];
+    if (n > 4) ops.push(n);
+    return '<div class="cab-cuad' + (activo ? ' activo' : '') + '"><button class="' + (activo ? 'activo' : '') + '" onclick="A.tabTurnos(\'cuadrante\')"><span>Cuadrante</span><span class="fechas">' + esc(cap(fechaCorta(hoyT())) + ' – ' + finTxt()) + '</span></button>' +
+      '<select id="semCuad" aria-label="Semanas a la vista" onchange="A.semCuadSel(this)">' + ops.map(function (k) {
+        return '<option value="' + k + '"' + (k === n ? ' selected' : '') + '>' + plural(k, 'semana', 'semanas') + '</option>';
+      }).join('') + '<option value="otro">Otro número…</option></select></div>';
   }
   /** Una entrada por persona: quien cocina (aunque no tenga turnos) y cualquiera que tenga alguno. */
   function cuadPorCocinera() {
@@ -1809,9 +1812,9 @@
     var curso = Datos.lista('eventos').filter(function (e) { return e.entrada <= hoy && e.salida >= hoy && eventoConTurnos(e); }).map(function (e) { return e.id; });
     var items = serviciosCuad().map(function (s) { return { s: s, et: estadoTurno(s.id), ay: ayudaDe(s.id) }; });
     var enCurso = items.filter(function (x) { return curso.indexOf(x.s.evento) >= 0; }), resto = items.filter(function (x) { return curso.indexOf(x.s.evento) < 0; });
-    var html = selectorSemanas() + '<div class="barra-arbol"><div class="segmento peq tres"><button class="' + (agr === 'evento' ? 'activo' : '') + '" onclick="A.agrCuad(\'evento\')">Por evento</button>' +
+    var html = '<div class="barra-arbol cuad"><div class="segmento peq tres"><button class="' + (agr === 'evento' ? 'activo' : '') + '" onclick="A.agrCuad(\'evento\')">Por evento</button>' +
       '<button class="' + (agr === 'semana' ? 'activo' : '') + '" onclick="A.agrCuad(\'semana\')">Por semana</button>' +
-      '<button class="' + (agr === 'cocinera' ? 'activo' : '') + '" onclick="A.agrCuad(\'cocinera\')">Por cocinera</button></div></div>';
+      '<button class="' + (agr === 'cocinera' ? 'activo' : '') + '" onclick="A.agrCuad(\'cocinera\')">Por cocinera</button></div><button class="btn borde" onclick="A.imprimir()">Imprimir</button></div>';
     function porDias(lst) { var g = [], ix = {}; lst.forEach(function (x) { if (!ix[x.s.fecha]) { ix[x.s.fecha] = { k: x.s.fecha, items: [] }; g.push(ix[x.s.fecha]); } ix[x.s.fecha].items.push(x); }); return g; }
     if (enCurso.length) {
       html += '<div class="cq-bloque curso"><div class="cq-tit">En curso · ' + esc(curso.map(function (id) { return nombreEv(evento(id)); }).join(' · ')) + '</div>' +
@@ -4280,20 +4283,19 @@
       mios: function (x) { return x.et.turnos.some(function (t) { return t.persona === yo.id; }); },
       confirmar: function (x) { return x.et.estado === 'pendiente' || x.et.estado === 'conflicto'; }
     };
-    var nombres = { cuadrante: 'Cuadrante', todos: 'Todos', libres: 'Libres', mios: 'Míos', confirmar: 'Por confirmar' };
+    var nombres = { todos: 'Todos', libres: 'Libres', mios: 'Míos', confirmar: 'Por confirmar' };
     var sols = solicitudesParaMi();
     var avSol = sols.length ? '<div class="aviso-sol">' + sols.map(function (z) {
       var q = cap(turnoN(z.s.turno)) + ' del ' + fechaCorta(z.s.fecha) + ' · ' + nombreEv(evento(z.s.evento));
       var t = z.tipo === 'me-piden' ? '<b>' + esc(z.x.nombre) + '</b> también quiere tu ' + esc(q) : z.tipo === 'cedida' ? '<b>' + esc(z.x.paraNombre || '') + '</b> te ha cedido ' + esc(q) : '<b>' + esc(z.x.paraNombre || '') + '</b> prefiere quedarse ' + esc(q);
       return '<button onclick="A.verTurno(\'' + jsq(z.s.id) + '\')"><span aria-hidden="true">🙋</span> ' + t + ' ›</button>';
     }).join('') + '</div>' : '';
-    var html = avSol + '<div class="tabs-turnos cinco">' + ['cuadrante', 'todos', 'libres', 'mios', 'confirmar'].map(function (k) {
-      var n = k === 'cuadrante' ? '' : todos.filter(filtros[k]).length;
-      return '<button class="' + (pest === k ? 'activo' : '') + '" onclick="A.tabTurnos(\'' + k + '\')"><span>' + nombres[k] + '</span>' + (k === 'cuadrante' ? '' : '<span class="n">' + n + '</span>') + '</button>';
+    var html = avSol + '<div class="tabs-turnos cuatro">' + cabCuadrante(pest === 'cuadrante') + ['todos', 'libres', 'mios', 'confirmar'].map(function (k) {
+      var n = todos.filter(filtros[k]).length;
+      return '<button class="' + (pest === k ? 'activo' : '') + '" onclick="A.tabTurnos(\'' + k + '\')"><span>' + nombres[k] + '</span><span class="n">' + n + '</span></button>';
     }).join('') + '</div>';
     if (pest === 'cuadrante') {
-      pintar(html + '<div class="btns-arriba no-imprimir"><button class="btn borde" onclick="A.imprimir()">Imprimir</button></div>' +
-        '<div class="no-imprimir">' + htmlCuadranteArbol() + '</div><div class="solo-imprimir"><p><b>' + esc(txtPeriodo()) + '</b></p>' + (estado.agrCuad === 'cocinera' ? htmlCocineraImprimir() : htmlCuadrante()) + '</div>');
+      pintar(html + '<div class="no-imprimir">' + htmlCuadranteArbol() + '</div><div class="solo-imprimir"><p><b>' + esc(txtPeriodo()) + '</b></p>' + (estado.agrCuad === 'cocinera' ? htmlCocineraImprimir() : htmlCuadrante()) + '</div>');
       return;
     }
     html += '<div class="barra-arbol"><div class="segmento peq"><button class="' + (agr === 'evento' ? 'activo' : '') + '" onclick="A.agrTurnos(\'evento\')">Por evento</button>' +
@@ -4421,7 +4423,12 @@
     tabTurnos: function (k) { estado.tabTurnos = k; render(); },
     agrTurnos: function (k) { estado.agrTurnos = k; render(); },
     agrCuad: function (k) { estado.agrCuad = k; estado.arbolCuad = {}; render(); },
-    semCuad: function (n) { estado.semCuad = Math.max(1, Math.min(MAX_SEM, Math.round(Number(n)) || 2)); var y = window.scrollY; render(); window.scrollTo(0, y); },
+    semCuadSel: function (el) {
+      if (el.value !== 'otro') { A.semCuad(el.value); return; }
+      el.value = String(semCuad());                                   // si se cancela, queda lo que había
+      A.semCuadOtro();
+    },
+    semCuad: function (n) { estado.tabTurnos = 'cuadrante'; estado.semCuad = Math.max(1, Math.min(MAX_SEM, Math.round(Number(n)) || 2)); var y = window.scrollY; render(); window.scrollTo(0, y); },
     semCuadOtro: function () {
       modal('Semanas a la vista', '<label class="campo"><span>¿Cuántas semanas? (de 1 a ' + MAX_SEM + ')</span><input class="entrada" id="scNum" type="number" inputmode="numeric" min="1" max="' + MAX_SEM + '" value="' + semCuad() + '"></label>' +
         '<p class="sub peq">' + MAX_SEM + ' semanas son seis meses.</p><p class="error-txt" id="scErr" hidden></p>' +

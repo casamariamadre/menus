@@ -763,7 +763,16 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
 
 /* ---------- 0.7.1: semanas del cuadrante, «Por cocinera» y aviso de turnos ---------- */
 .segmento.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.sem-cuad { display: flex; align-items: center; gap: 10px; }
-.sem-cuad .segmento { flex: 1; margin-bottom: 0; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.6fr); }
-.periodo { margin: 6px 0 12px; }
 .avisos-turnos .cambio-ev p { margin: 2px 0 0; }
+
+/* ---------- 0.7.2: fechas y semanas dentro del cuadro «Cuadrante» ---------- */
+.tabs-turnos.cuatro { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.tabs-turnos.cuatro button { font-size: 13px; padding: 8px 1px; }
+.tabs-turnos .cab-cuad { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; border-radius: 9px; padding-right: 8px; background: var(--fondo); }
+.tabs-turnos .cab-cuad.activo { background: var(--pri-suave); }
+.tabs-turnos .cab-cuad button { flex: 1; min-width: 0; align-items: flex-start; justify-content: center; text-align: left; gap: 1px; padding: 8px 12px; font-size: 16px; background: none; }
+.cab-cuad .fechas { font-size: 14px; font-weight: 600; }
+.cab-cuad select { flex: none; width: auto; max-width: 46%; min-height: 44px; font: inherit; font-size: 16px; font-weight: 600; color: var(--pri); background: #fff; border: 1.5px solid var(--linea); border-radius: 9px; padding: 4px 8px; }
+.barra-arbol.cuad { align-items: center; }
+@media (max-width: 599px) { .barra-arbol.cuad { flex-wrap: wrap; } .barra-arbol.cuad .segmento { flex: 1 0 100%; } }
+.barra-arbol.cuad .btn { min-height: 40px; padding: 6px 14px; font-size: 14px; }

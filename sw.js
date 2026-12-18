@@ -1,5 +1,5 @@
 /* Sube VERSION en cada cambio para que los móviles se actualicen. */
-var VERSION = 'mm-menus-v0.7.1';
+var VERSION = 'mm-menus-v0.7.2';
 var ARCHIVOS = ['./', 'index.html', 'comun.css', 'styles.css', 'config.js', 'alergenos.js', 'datos-demo.js', 'datos.js', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/logo-casa-maria-madre.png'].concat([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (n) { return 'ayuda/guia-' + (n < 10 ? '0' : '') + n + '.webp'; }));
 self.addEventListener('install', function (e) {
