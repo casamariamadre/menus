@@ -760,3 +760,10 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
 .caja-sol { display: flex; flex-direction: column; gap: 2px; margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: rgba(224, 102, 43, .08); border-left: 3px solid #E0662B; }
 .aviso-sol { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
 .aviso-sol button { text-align: left; padding: 9px 12px; border-radius: 10px; border: 1px solid rgba(224, 102, 43, .35); background: rgba(224, 102, 43, .08); font: inherit; color: inherit; cursor: pointer; }
+
+/* ---------- 0.7.1: semanas del cuadrante, «Por cocinera» y aviso de turnos ---------- */
+.segmento.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sem-cuad { display: flex; align-items: center; gap: 10px; }
+.sem-cuad .segmento { flex: 1; margin-bottom: 0; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.6fr); }
+.periodo { margin: 6px 0 12px; }
+.avisos-turnos .cambio-ev p { margin: 2px 0 0; }
