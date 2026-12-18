@@ -537,7 +537,7 @@ button.hito { font-family: inherit; font-size: 12px; line-height: 1.3; color: in
 .res-bus:hover { background: var(--pri-suave); }
 .lista-bus .enlace { padding: 8px 10px; }
 /* 0.6.7: campo con lista propia (Familia, Sección) */
-.desp { position: relative; scroll-margin-top: 110px; }
+.desp { position: relative; scroll-margin-top: 160px; }
 .desp .entrada { padding-right: 46px; }
 .desp-flecha { position: absolute; top: 0; right: 0; width: 46px; height: 48px; background: none; border: 0; color: inherit; font-size: 20px; line-height: 1; cursor: pointer; }
 .desp-lista { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 15; max-height: 232px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; background: #fff; border: 1.5px solid var(--linea); border-radius: 12px; box-shadow: 0 8px 24px rgba(43, 37, 34, .18); }
@@ -599,6 +599,18 @@ button.hito { font-family: inherit; font-size: 12px; line-height: 1.3; color: in
 .hito.no .est { background: #EEEAE6; color: var(--texto-2); }
 .panel-hito.pedidos .fila-btns { align-items: center; margin-top: 4px; }
 .panel-hito.pedidos .fila-btns .btn { flex: 0 0 auto; }
+/* 0.6.9: «Guardar» fijo bajo el título y compra plegable */
+.guardar-fijo { position: sticky; top: var(--alto-barra, 60px); z-index: 12; display: flex; align-items: center; gap: 12px; margin: -16px -16px 12px; padding: 8px 16px; background: var(--fondo); border-bottom: 1px solid var(--linea); }
+.guardar-fijo .btn { min-height: 40px; padding: 8px 22px; font-size: 15px; border-radius: 10px; flex: none; }
+.guardar-fijo .error-txt { margin: 0; font-weight: 600; line-height: 1.25; }
+.bloque-compra { padding: 4px 8px; margin-bottom: 8px; }
+.bloque-compra > .compra2, .bloque-compra > p, .bloque-compra > .enlace { margin-left: 6px; margin-right: 6px; }
+.plegar-todo { display: flex; justify-content: flex-end; gap: 18px; margin: 0 2px 2px; }
+.plegar-todo .enlace { font-size: 14px; padding: 6px 0; min-height: 36px; }
+details.pasos summary { cursor: pointer; font-weight: 600; min-height: 28px; display: flex; align-items: center; }
+details.pasos summary::-webkit-details-marker { display: none; }
+details.pasos summary::before { content: '▸'; margin-right: 8px; color: var(--pri); }
+details.pasos[open] summary::before { content: '▾'; }
 .plazo-num { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .plazo-num .entrada { width: 70px; text-align: center; margin: 0; }
 .semana-nec { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
