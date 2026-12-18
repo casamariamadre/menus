@@ -785,3 +785,14 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
 .barra-arbol.cuad { align-items: center; }
 @media (max-width: 599px) { .barra-arbol.cuad { flex-wrap: wrap; } .barra-arbol.cuad .segmento { flex: 1 0 100%; } }
 .barra-arbol.cuad .btn { min-height: 40px; padding: 6px 14px; font-size: 14px; }
+
+/* ---------- 0.8.3: servicios por cocinera en el Panel ---------- */
+.por-coc .per { margin: 6px 0 8px; }
+.por-coc .coc { display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--linea); padding: 10px 0; color: var(--texto); }
+.coc-cab { display: flex; justify-content: space-between; gap: 8px; font-size: 15px; }
+.coc-barra { display: flex; gap: 2px; width: 100%; }
+.coc-barra .tr { flex: 0 1 auto; min-width: max-content; box-sizing: border-box; padding: 5px 8px; border-radius: 5px; font-size: 13px; font-weight: 700; text-align: center; white-space: nowrap; }
+.coc-barra .comida { background: var(--pri); color: #fff; }
+.coc-barra .cena { background: #DCD3EA; color: #3B2A5C; }
+.coc-barra .pend { background: var(--prov-suave); color: #5C3D08; }
+.coc-barra .libre { background: var(--error-suave); color: #8A1C12; }

@@ -787,7 +787,7 @@
       switch (r) {
         case 'panel': marcarMenu('panel'); if (estado.rutaAnt !== 'panel') estado.arbolPanel = {}; vPanel(); break;
         case 'eventos': marcarMenu('eventos'); vEventos(); break;
-        case 'turnos': marcarMenu('turnos'); if (estado.rutaAnt !== 'turnos') { estado.arbolTurnos = estado.abrirTurno || {}; estado.abrirTurno = null; estado.arbolCuad = {}; if (!navVuelta) estado.semCuad = 2; } vTurnos(); break;
+        case 'turnos': marcarMenu('turnos'); if (estado.rutaAnt !== 'turnos') { estado.arbolTurnos = estado.abrirTurno || {}; estado.abrirTurno = null; estado.arbolCuad = {}; if (!navVuelta) estado.semCuad = 2; if (estado.abrirCuad) { estado.tabTurnos = 'cuadrante'; estado.agrCuad = 'cocinera'; estado.arbolCuad = { n1: estado.abrirCuad.n1 }; estado.semCuad = estado.abrirCuad.sem; estado.abrirCuad = null; } } vTurnos(); break;
         case 'pasados': marcarMenu('eventos'); vPasados(); break;
         case 'evento': marcarMenu('eventos'); vEvento(a); break;
         case 'servicio': marcarMenu('eventos'); vServicio(a); break;
@@ -3958,6 +3958,49 @@
     return html + '<div class="arbol" role="tree">' + arbol + '</div><p class="sub peq" style="margin:6px 0 0">Eventos de las dos próximas semanas. Toca para ver días, comidas y cenas.</p>';
   }
 
+  // ===== 0.8.3 · Panel: servicios por cocinera (comidas y cenas hechas y previstas) =====
+  function periodoCoc() {
+    var ant = estado.periodo, an = estado.anio;
+    estado.periodo = estado.perCoc || 'mes'; estado.anio = null;
+    var p = periodoActual();
+    estado.periodo = ant; estado.anio = an;
+    return p;
+  }
+  function datosCocineras() {
+    var per = periodoCoc(), hoy = hoyT(), ix = {}, libres = nuevo('', 'Sin cubrir');
+    function nuevo(id, nombre) { return { id: id, nombre: nombre, comida: 0, cena: 0, pend: 0, finde: 0, hechos: 0, total: 0, ultimo: '' }; }
+    function suma(x, s, pendiente) {
+      x.total++;
+      if (pendiente) x.pend++; else x[s.turno]++;
+      if ([0, 6].indexOf(fechaD(s.fecha).getDay()) >= 0) x.finde++;
+      if (s.fecha < hoy) x.hechos++; else if (s.fecha > x.ultimo) x.ultimo = s.fecha;
+    }
+    personasEquipo().forEach(function (p) { if (p.papel === 'cocinera') ix[p.id] = nuevo(p.id, p.nombre); });
+    Datos.lista('servicios').forEach(function (s) {
+      if ((s.turno !== 'comida' && s.turno !== 'cena') || s.fecha < per.desde || s.fecha > per.hasta || !eventoConTurnos(evento(s.evento))) return;
+      var et = estadoTurno(s.id);
+      if (et.estado === 'libre') { if (s.fecha >= hoy) suma(libres, s, false); return; }
+      et.turnos.forEach(function (t) { suma(ix[t.persona] = ix[t.persona] || nuevo(t.persona, t.nombre), s, et.estado !== 'confirmado'); });
+    });
+    var l = Object.keys(ix).map(function (k) { return ix[k]; }).sort(function (a, b) { return b.total - a.total || (norm(a.nombre) < norm(b.nombre) ? -1 : 1); });
+    return { per: per, personas: l, libres: libres };
+  }
+  function htmlPanelCocineras() {
+    var d = datosCocineras(), sel = estado.perCoc || 'mes';
+    var filas = d.personas.concat(d.libres.total ? [d.libres] : []);
+    var max = filas.reduce(function (m, x) { return Math.max(m, x.total); }, 1);
+    function tramo(n, cl, uno, varios) { return n ? '<span class="tr ' + cl + '" style="flex-basis:' + (n / max * 100).toFixed(2) + '%">' + n + ' ' + (n === 1 ? uno : varios) + '</span>' : ''; }
+    return '<h3>Servicios por cocinera</h3><div class="tarjeta fina por-coc"><div class="chips">' + [['mes', 'Este mes'], ['trimestre', 'Trimestre'], ['anio', 'Año'], ['todo', 'Todo']].map(function (x) {
+      return '<button class="chip' + (sel === x[0] ? ' activo' : '') + '" aria-pressed="' + (sel === x[0]) + '" onclick="A.perCoc(\'' + x[0] + '\')">' + x[1] + '</button>';
+    }).join('') + '</div><p class="sub peq per">' + esc(d.per.txt) + ' · comidas y cenas, hechas y previstas</p>' + filas.map(function (x) {
+      var sub = x.total ? [x.hechos ? plural(x.hechos, 'hecho', 'hechos') : '', x.total - x.hechos ? plural(x.total - x.hechos, 'previsto', 'previstos') : '', x.finde ? x.finde + ' en fin de semana' : ''].filter(Boolean).join(' · ') : 'Sin servicios en este periodo';
+      if (!x.id) sub = x.finde ? x.finde + ' en fin de semana' : '';
+      return '<button class="coc" onclick="A.verCocinera(\'' + jsq(x.id) + '\',\'' + x.ultimo + '\')"><span class="coc-cab"><b>' + esc(x.nombre) + ' ›</b><b>' + x.total + '</b></span>' +
+        (x.total ? '<span class="coc-barra">' + tramo(x.comida, x.id ? 'comida' : 'libre', 'comida', 'comidas') + tramo(x.cena, x.id ? 'cena' : 'libre', 'cena', 'cenas') + tramo(x.pend, 'pend', 'por confirmar', 'por confirmar') + '</span>' : '') +
+        (sub ? '<span class="sub peq">' + esc(sub) + '</span>' : '') + '</button>';
+    }).join('') + '</div>';
+  }
+
   function vPanel() {
     titulo('Panel');
     var hoy = hoyT();
@@ -3989,6 +4032,7 @@
     html += htmlAvisos(av);
 
     html += htmlProximos();
+    html += htmlPanelCocineras();
 
     var semana = evVivos.filter(function (e) { return eventoConMenu(e) && e.salida >= hoy && e.entrada <= sumaDias(hoy, 7); });
     if (semana.length) html += '<h3>Carteles para la puerta (esta semana)</h3><div class="tarjeta fina">' + semana.map(function (e) {
@@ -4486,6 +4530,13 @@
     tabTurnos: function (k) { estado.tabTurnos = k; render(); },
     agrTurnos: function (k) { estado.agrTurnos = k; render(); },
     agrCuad: function (k) { estado.agrCuad = k; estado.arbolCuad = {}; render(); },
+    perCoc: function (p) { estado.perCoc = p; var y = window.scrollY; render(); window.scrollTo(0, y); },
+    /** Del Panel a Turnos › Cuadrante › «Por cocinera», con esa persona abierta y semanas bastantes para ver lo suyo. */
+    verCocinera: function (id, ultimo) {
+      var dias = ultimo ? Math.round((fechaD(ultimo) - fechaD(hoyT())) / 864e5) : 0;
+      estado.abrirCuad = { n1: id ? 'p:' + id : 'libres', sem: Math.max(2, Math.min(MAX_SEM, Math.ceil(dias / 7))) };
+      ir('/turnos');
+    },
     semCuadSel: function (el) {
       if (el.value !== 'otro') { A.semCuad(el.value); return; }
       el.value = String(semCuad());                                   // si se cancela, queda lo que había
