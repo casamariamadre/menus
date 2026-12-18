@@ -11,11 +11,11 @@
   var VERSION_DATOS = 3;
   var COLECCIONES = [
     'ajustes', 'ingredientes', 'platos', 'menus', 'eventos',
-    'servicios', 'comensales', 'compras', 'extras', 'carteles', 'sugerencias', 'turnos', 'proveedores'   // 0.6.0: proveedores en la hoja
+    'servicios', 'comensales', 'compras', 'extras', 'carteles', 'sugerencias', 'turnos', 'proveedores', 'pedidos'   // 0.8.0: pedidos por proveedor (la pestaña ya existía) · 0.6.0: proveedores en la hoja
   ];
   var PREFIJOS_ID = {
     ajustes: 'aj', ingredientes: 'i', platos: 'p', menus: 'm', eventos: 'e',
-    servicios: 's', comensales: 'k', compras: 'c', extras: 'x', carteles: 'cartel', sugerencias: 'g', turnos: 't', proveedores: 'pv'
+    servicios: 's', comensales: 'k', compras: 'c', extras: 'x', carteles: 'cartel', sugerencias: 'g', turnos: 't', proveedores: 'pv', pedidos: 'pe'
   };
 
   var AJUSTES_DEFECTO = {

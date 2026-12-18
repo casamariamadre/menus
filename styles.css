@@ -760,12 +760,21 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
 .caja-sol { display: flex; flex-direction: column; gap: 2px; margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: rgba(224, 102, 43, .08); border-left: 3px solid #E0662B; }
 .aviso-sol { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
 .aviso-sol button { text-align: left; padding: 9px 12px; border-radius: 10px; border: 1px solid rgba(224, 102, 43, .35); background: rgba(224, 102, 43, .08); font: inherit; color: inherit; cursor: pointer; }
+/* 0.8.0: estado de los pedidos y lista de cierre */
+.ped-estado { margin: 2px 6px 8px; padding: 8px 10px; border-radius: 10px; background: var(--ok-suave); }
+.ped-estado.preparado, .ped-estado.reenviar { background: var(--prov-suave); }
+.ped-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.ped-btns:empty { display: none; }
+.ped-btns .btn { flex: 0 0 auto; }
+.nodo-res .r.mal { background: var(--error); color: #fff; }
+.ci-fila { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 0; font-size: 14px; min-height: 36px; }
+.ci-fila.ok { color: #14532D; }
 
-/* ---------- 0.7.1: semanas del cuadrante, «Por cocinera» y aviso de turnos ---------- */
+/* ---------- 0.8.1: semanas del cuadrante, «Por cocinera» y aviso de turnos ---------- */
 .segmento.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .avisos-turnos .cambio-ev p { margin: 2px 0 0; }
 
-/* ---------- 0.7.2: fechas y semanas dentro del cuadro «Cuadrante» ---------- */
+/* ---------- 0.8.2: fechas y semanas dentro del cuadro «Cuadrante» ---------- */
 .tabs-turnos.cuatro { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 .tabs-turnos.cuatro button { font-size: 13px; padding: 8px 1px; }
 .tabs-turnos .cab-cuad { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; border-radius: 9px; padding-right: 8px; background: var(--fondo); }
