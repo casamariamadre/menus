@@ -595,6 +595,10 @@ button.hito { font-family: inherit; font-size: 12px; line-height: 1.3; color: in
 .barra-ambar button { display: block; width: 100%; text-align: left; background: none; border: 0; color: #6B4A10; padding: 5px 0 0; font-weight: 600; text-decoration: underline; }
 .hito.pronto { border-color: var(--prov); }
 .hito.pronto .est { background: var(--prov); color: #fff; }
+/* 0.6.8: pedido marcado a mano */
+.hito.no .est { background: #EEEAE6; color: var(--texto-2); }
+.panel-hito.pedidos .fila-btns { align-items: center; margin-top: 4px; }
+.panel-hito.pedidos .fila-btns .btn { flex: 0 0 auto; }
 .plazo-num { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .plazo-num .entrada { width: 70px; text-align: center; margin: 0; }
 .semana-nec { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }

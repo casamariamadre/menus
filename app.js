@@ -1091,6 +1091,8 @@
     return { turnos: sumaDias(e.entrada, -diasPlazo('turnos')), menu: sumaDias(e.entrada, -diasPlazo('menu')),
       pedidos: sumaDias(e.entrada, -diasPlazo('pedidos')), cierre: sumaDias(e.entrada, -diasPlazo('cierre')) };
   }
+  /** 0.6.8: «Pedidos» marcado a mano (pedido fuera de la app o no hace falta). { estado: 'hecho'|'no', nota, por, fecha } o null. */
+  function pedidoMarcado(eid) { var m = Datos.ajuste('meta.pedidos.' + eid); return m && (m.estado === 'hecho' || m.estado === 'no') ? m : null; }
   function hitosEvento(e) {
     var f = fechasHitos(e), hoy = hoyT(), prov = e.estado === 'Provisional';
     var servs = serviciosDe(e.id).filter(function (s) { return s.turno === 'comida' || s.turno === 'cena'; });
@@ -1098,11 +1100,12 @@
     var sinMenu = servs.filter(servicioVacio).length;
     var ids = Object.keys(calcularCompra(e.id));
     var sinRev = ids.filter(function (k) { return !lineaCompra(e.id, k).despensa; }).length;
-    var tOk = servs.length > 0 && !sinCoc, mOk = servs.length > 0 && !sinMenu, pOk = mOk && ids.length > 0 && !sinRev;
+    var marca = pedidoMarcado(e.id), revisada = ids.length > 0 && !sinRev;
+    var tOk = servs.length > 0 && !sinCoc, mOk = servs.length > 0 && !sinMenu, pOk = !!marca || (mOk && revisada);
     var l = [
       { id: 'turnos', n: 'Turnos', f: f.turnos, ok: tOk, falta: sinCoc ? plural(sinCoc, 'sin cocinera confirmada', 'sin cocinera confirmada') : '' },
       { id: 'menu', n: 'Menú', f: f.menu, ok: mOk, falta: sinMenu ? plural(sinMenu, 'servicio sin menú', 'servicios sin menú') : '' },
-      { id: 'pedidos', n: 'Pedidos', f: f.pedidos, ok: pOk, falta: !mOk ? 'falta el menú' : (sinRev ? plural(sinRev, 'línea sin revisar', 'líneas sin revisar') : '') },
+      { id: 'pedidos', n: 'Pedidos', f: f.pedidos, ok: pOk, no: !!marca && marca.estado === 'no', falta: !mOk ? 'falta el menú' : (sinRev ? plural(sinRev, 'línea sin revisar', 'líneas sin revisar') : '') },
       { id: 'cierre', n: 'Cierre', f: f.cierre, ok: tOk && mOk && pOk, falta: 'cuando estén los otros tres' }
     ];
     var man = sumaDias(hoy, 1);
@@ -1119,16 +1122,17 @@
     var pr = l.filter(function (h) { return h.pronto; });
     if (pr.length) html += '<div class="barra-ambar">⏳ ' + esc(pr.map(function (h) { return h.n + ': vence ' + h.pronto; }).join(' · ')) + '</div>';
     html += '<div class="hitos">' + l.map(function (h) {
-      var cl = h.ok ? 'ok' : h.bloq ? 'bloq' : h.vencido ? 'vencido' : h.pronto ? 'pronto' : 'pend';
-      var est = h.ok ? '✓ Hecho' : h.bloq ? 'Previsión' : h.vencido ? 'Vencido' : h.pronto ? 'Vence ' + h.pronto : 'Pendiente';
+      var cl = h.no ? 'ok no' : h.ok ? 'ok' : h.bloq ? 'bloq' : h.vencido ? 'vencido' : h.pronto ? 'pronto' : 'pend';
+      var est = h.no ? 'No hace falta' : h.ok ? '✓ Hecho' : h.bloq ? 'Previsión' : h.vencido ? 'Vencido' : h.pronto ? 'Vence ' + h.pronto : 'Pendiente';
       var toca = !h.bloq && h.id !== 'cierre', ab = toca && estado.hitoAbierto && estado.hitoAbierto.ev === e.id && estado.hitoAbierto.h === h.id;
-      var dentro = '<b>' + h.n + (toca ? ' <span class="flecha-hito" aria-hidden="true">' + (h.id === 'pedidos' ? '›' : ab ? '▾' : '▸') + '</span>' : '') + '</b><span>' + cap(fechaCorta(h.f)) + '</span><span class="est">' + est + '</span>';
+      var dentro = '<b>' + h.n + (toca ? ' <span class="flecha-hito" aria-hidden="true">' + (ab ? '▾' : '▸') + '</span>' : '') + '</b><span>' + cap(fechaCorta(h.f)) + '</span><span class="est">' + est + '</span>';
       return toca ? '<button type="button" class="hito toca ' + cl + (ab ? ' abierto' : '') + '" aria-expanded="' + !!ab + '" title="' + esc(h.ok ? '' : h.falta) + '" onclick="A.hito(\'' + jsq(e.id) + '\',\'' + h.id + '\')">' + dentro + '</button>'
         : '<div class="hito ' + cl + '" title="' + esc(h.ok ? '' : h.falta) + '">' + dentro + '</div>';
     }).join('') + '</div>';
     var hab = estado.hitoAbierto && estado.hitoAbierto.ev === e.id ? estado.hitoAbierto.h : '';
     if (hab === 'turnos') html += panelHitoTurnos(e);
     if (hab === 'menu') html += panelHitoMenu(e);
+    if (hab === 'pedidos') html += panelHitoPedidos(e, l[2]);
     var faltas = l.filter(function (h) { return !h.ok && !h.bloq && h.id !== 'cierre' && h.falta; });
     if (faltas.length) html += '<p class="sub peq" style="margin:4px 2px 0">Falta: ' + esc(faltas.map(function (h) { return h.n + ', ' + h.falta; }).join(' · ')) + '</p>';
     if (l[0].bloq) html += '<p class="sub peq" style="margin:4px 2px 0">Reserva provisional: los plazos no vencen hasta que se confirme.</p>';
@@ -1149,6 +1153,24 @@
         '<span class="etq-turno ' + tt.clase + '">' + esc(tt.txt) + '</span></button>' + (abierto ? fichaTurno(x, yo) : '') + '</div>';
     });
     return html + '</div>';
+  }
+  /** 0.6.8: marcar el pedido como hecho (por teléfono, en tienda…) o que no hace falta, sin pasar por la lista de la compra. */
+  function panelHitoPedidos(e, h) {
+    var m = pedidoMarcado(e.id), puede = puedoProveedores() && !eventoBloqueado(e);
+    var ver = '<button class="enlace" onclick="A.ir(\'/compras/' + jsq(e.id) + '\')">Ver la compra ›</button>';
+    var html = '<div class="panel-hito pedidos">';
+    if (m) {
+      return html + '<p style="margin:4px 0"><b>' + (m.estado === 'no' ? 'No hace falta pedido' : '✓ Pedido hecho') + '</b>' + (m.nota ? ' · ' + esc(m.nota) : '') +
+        '<br><span class="sub peq">Marcado por ' + esc(m.por || '—') + (m.fecha ? ' · ' + esc(fechaCorta(m.fecha)) : '') + '</span></p>' +
+        '<div class="fila-btns">' + (puede ? '<button class="btn mini borde" onclick="A.pedidoDeshacer(\'' + jsq(e.id) + '\')">Deshacer</button>' : '') + ver + '</div></div>';
+    }
+    if (h.ok) return html + '<p class="sub" style="margin:4px 0">✓ Todas las líneas de la compra están revisadas.</p>' + ver + '</div>';
+    if (puede) html += '<p class="sub" style="margin:4px 0 8px">Si el pedido se hace fuera de la app, márcalo aquí. La lista de la compra no cambia.</p>' +
+      '<label class="campo"><span>Nota (opcional)</span><input class="entrada" id="phNota" maxlength="120" placeholder="Por teléfono, en la tienda…"></label>' +
+      '<div class="fila-btns"><button class="btn mini" onclick="A.pedidoMarcar(\'' + jsq(e.id) + '\',\'hecho\')">✓ Pedido hecho</button>' +
+      '<button class="btn mini borde" onclick="A.pedidoMarcar(\'' + jsq(e.id) + '\',\'no\')">No hace falta pedido</button></div>';
+    else html += '<p class="sub" style="margin:4px 0">Pendiente: ' + esc(h.falta || 'sin revisar') + '.</p>';
+    return html + ver + '</div>';
   }
   function panelHitoMenu(e) {
     var sin = serviciosDe(e.id).filter(function (s) { return (s.turno === 'comida' || s.turno === 'cena') && servicioVacio(s); });
@@ -3582,6 +3604,7 @@
       if (e && eventoConMenu(e) && s.fecha >= hoy && s.fecha <= sumaDias(hoy, 7)) rac7 += racionesServicio(s);
     });
     var sinEnviar = prox14.filter(function (e) {
+      if (pedidoMarcado(e.id)) return false;   // 0.6.8
       var tot = calcularCompra(e.id), ids = Object.keys(tot);
       return ids.length && ids.some(function (k) { return !lineaCompra(e.id, k).despensa; });
     }).length;
@@ -4142,9 +4165,22 @@
       var y = window.scrollY; render(); window.scrollTo(0, y);
     },
     hito: function (eid, h) {
-      if (h === 'pedidos') { ir('/compras/' + eid); return; }
       var ya = estado.hitoAbierto && estado.hitoAbierto.ev === eid && estado.hitoAbierto.h === h;
       estado.hitoAbierto = ya ? null : { ev: eid, h: h }; estado.hitoServ = null;
+      var y = window.scrollY; render(); window.scrollTo(0, y);
+    },
+    // 0.6.8: «Pedidos» a mano. Va en un ajuste común «meta.pedidos.<evento>»: lo ven todas y no cambia la hoja ni el puente.
+    pedidoMarcar: function (eid, est) {
+      if (!puedoProveedores()) { toast('Lo marcan la supervisora o administración.'); return; }
+      var n = $('#phNota');
+      Datos.ponerAjuste('meta.pedidos.' + eid, { estado: est, nota: n ? n.value.trim() : '', por: yoTurnos().nombre, fecha: hoyT() });
+      toast(est === 'no' ? 'Aviso de pedido quitado' : 'Pedido marcado como hecho');
+      var y = window.scrollY; render(); window.scrollTo(0, y);
+    },
+    pedidoDeshacer: function (eid) {
+      if (!puedoProveedores()) { toast('Lo marcan la supervisora o administración.'); return; }
+      Datos.ponerAjuste('meta.pedidos.' + eid, { estado: '', nota: '', por: yoTurnos().nombre, fecha: hoyT() });
+      toast('Pedidos vuelve a estar pendiente');
       var y = window.scrollY; render(); window.scrollTo(0, y);
     },
     hitoServ: function (sid) {
