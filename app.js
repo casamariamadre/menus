@@ -3912,32 +3912,81 @@
       var presF = d.presentacion != null ? d.presentacion : (ya ? ya.presentacion : ''), cantF = d.cantPres != null ? d.cantPres : (ya ? ya.cantPres : 0);
       if (!err.length && String(presF || '').trim() && !(Number(cantF) > 0)) err.push('falta la cantidad por presentación («' + presF + '»)');
       if (err.length) { res.errores.push({ fila: nfila, nombre: nombre, txt: err.join(' · ') }); continue; }
-      if (!ya) { d.nombre = nombre; res.nuevos.push(d); continue; }
+      var suma = sumaDeNota(d.notas, ya);
+      if (suma && suma.raros.length) res.notas.push(nombre + ': no reconozco «' + suma.raros.join('», «') + '» en sus notas; míralo a mano');
+      if (!ya) { d.nombre = nombre; if (suma) d._nota = suma; res.nuevos.push(d); continue; }
       var cambios = [], avisos = [];
+      if (suma && suma.conf && (suma.masAl.length || suma.masTr.length)) res.notas.push(ya.nombre + ': ya está confirmado con la etiqueta y no se toca, pero la nota dice además: ' + txtSuma(suma));
       Object.keys(d).forEach(function (k) {
         if (k === 'unidad' && d.unidad !== ya.unidad && usosIngrediente(ya.id)) { avisos.push('la unidad sigue en ' + ya.unidad + ' (se usa en platos)'); delete d.unidad; return; }
         if (String(ya[k] == null ? '' : ya[k]) !== String(d[k])) cambios.push(k); else delete d[k];
       });
-      if (cambios.length) res.cambian.push({ ing: ya, d: d, campos: cambios, avisos: avisos }); else { res.iguales++; if (avisos.length) res.notas.push(ya.nombre + ': ' + avisos.join('; ')); }
+      if (cambios.length || (suma && suma.hay)) res.cambian.push({ ing: ya, d: d, campos: cambios, avisos: avisos, nota: suma }); else { res.iguales++; if (avisos.length) res.notas.push(ya.nombre + ': ' + avisos.join('; ')); }
     }
     return res;
   }
   var NOM_CAMPO_ING = { hojaNec: 'hoja de necesidades', ordenNec: 'orden en la hoja', unidad: 'unidad', categoria: 'categoría', presentacion: 'presentación', cantPres: 'cantidad', precio: 'precio', congelado: 'congelado', proveedorTxt: 'proveedor (texto)', proveedor: 'proveedor', marca: 'marca', notas: 'notas' };
+  // ---------- 0.9.5 · Alérgenos escritos en «Notas» (p. ej. los sacados de la web de Makro) ----------
+  var AL_ALIAS = { 'leche': 'lacteos', 'lactosa': 'lacteos', 'lacteo': 'lacteos', 'huevos': 'huevo', 'cacahuetes': 'cacahuete', 'frutos secos': 'frutos_cascara', 'trigo': 'gluten', 'crustaceo': 'crustaceos', 'molusco': 'moluscos', 'altramuz': 'altramuces', 'sulfito': 'sulfitos', 'dioxido de azufre y sulfitos': 'sulfitos' };
+  /** Lee los alérgenos de una nota. null si la nota no habla de alérgenos. { al, tr, raros, sinDatos, fuente } */
+  function alergenosDeNota(nota) {
+    var t = norm(nota); if (!/alergeno/.test(t)) return null;
+    var m = {}; todosAlergenos().forEach(function (a) { m[norm(AL.info(a).nombre)] = a; });
+    var o = { al: [], tr: [], raros: [], sinDatos: false, fuente: '' }, x;
+    var re = /(no contienen?|pueden? contener(?: trazas(?: de)?)?|trazas(?: de)?|todos contienen|contienen?|sin estar marcado como contenido|aparece|por el nombre|ademas)\s*:\s*([^.]*)/g;
+    while ((x = re.exec(t))) {
+      if (x[1].indexOf('no contiene') === 0) continue;
+      var traza = /^puede|^trazas/.test(x[1]), suelto = x[1] === 'ademas';   // «Además: salmón, Pescado; …» mezcla sabores y alérgenos
+      var pon = function (w) { var a = m[w] || AL_ALIAS[w]; if (!a) return false; var l = traza ? o.tr : o.al; if (l.indexOf(a) < 0) l.push(a); return true; };
+      x[2].split(/[,;]/).forEach(function (w) {
+        w = w.trim(); if (!w || pon(w)) return;
+        var p = w.split(/ y | e /).map(function (z) { return z.trim(); }).filter(Boolean), no = p.filter(function (z) { return !pon(z); });
+        if (no.length && !suelto) o.raros = o.raros.concat(no);
+      });
+    }
+    o.tr = o.tr.filter(function (a) { return o.al.indexOf(a) < 0; });
+    o.sinDatos = !o.al.length && !o.tr.length;
+    var f = /\((\d{1,2}\/\d{1,2}\/\d{4})\)/.exec(nota), w = /web de ([^\s(.,]+)/i.exec(nota) || /([^\s(.,]+) no publica/i.exec(nota);
+    o.fuente = (/seg[uú]n/i.test(nota) ? 'Según la web' : 'Indicios (ingredientes o nombre)') + (w ? ' de ' + w[1] : '') + (f ? ' · ' + f[1] : '');
+    return o;
+  }
+  /** Lo que una nota añade a un ingrediente (nunca quita). ya = null si es nuevo. */
+  function sumaDeNota(nota, ya) {
+    var n = nota ? alergenosDeNota(nota) : null; if (!n) return null;
+    var al = (ya && ya.alergenos) || [], tr = (ya && ya.trazas) || [];
+    n.masAl = n.al.filter(function (a) { return al.indexOf(a) < 0; });
+    n.masTr = window.CONFIG.TRAZAS ? n.tr.filter(function (a) { return al.indexOf(a) < 0 && tr.indexOf(a) < 0; }) : [];
+    n.conf = !!ya && estadoAl(ya) === 'confirmado';
+    n.hay = !n.conf && !!(n.masAl.length || n.masTr.length);
+    return n;
+  }
+  function aplicaNota(i, n) {
+    if (!n || n.conf || n.sinDatos) return false;
+    i.alFuente = n.fuente; if (!n.hay) return false;
+    i.alergenos = ordenAl((i.alergenos || []).concat(n.masAl));
+    if (window.CONFIG.TRAZAS) i.trazas = ordenAl((i.trazas || []).concat(n.masTr).filter(function (a) { return i.alergenos.indexOf(a) < 0; }));
+    i.revisar = true; i.revEtiqueta = ''; return n.masAl.length > 0;
+  }
+  function txtSuma(n) { return [n.masAl.length ? '+ ' + nombresAl(ordenAl(n.masAl)) : '', n.masTr.length ? 'trazas: ' + nombresAl(ordenAl(n.masTr)) : ''].filter(Boolean).join(' · '); }
   function mostrarImportIng(res) {
     var h = '<p class="sub peq">Hoja «' + esc(res.hoja) + '». Los alérgenos de los nuevos se proponen por el nombre y quedan con «Revisa la etiqueta» hasta confirmarlos.</p>';
     h += '<div class="imp-res"><span class="etiqueta ok">' + plural(res.nuevos.length, 'nuevo', 'nuevos') + '</span><span class="etiqueta pendiente">' + plural(res.cambian.length, 'se actualiza', 'se actualizan') + '</span>' +
       (res.iguales ? '<span class="etiqueta">' + plural(res.iguales, 'sin cambios', 'sin cambios') + '</span>' : '') +
       (res.errores.length ? '<span class="etiqueta peligro">' + plural(res.errores.length, 'fila con error', 'filas con error') + '</span>' : '') + '</div>';
     if (res.errores.length) h += '<h3>No se importan</h3><div class="imp-lista">' + res.errores.map(function (x) { return '<div><b>Fila ' + x.fila + ' · ' + esc(x.nombre) + ':</b> ' + esc(x.txt) + '</div>'; }).join('') + '</div>';
-    if (res.nuevos.length) h += '<h3>Nuevos</h3><div class="imp-lista">' + res.nuevos.map(function (d) { var al = alergenosPorNombre(d.nombre); return '<div><b>' + esc(d.nombre) + '</b> · ' + esc((d.categoria || 'Despensa') + ' · ' + (d.unidad || 'g')) + (al.length ? ' · <span class="sub">propuestos: ' + esc(nombresAl(al)) + '</span>' : '') + etqFam(d) + '</div>'; }).join('') + '</div>' + chkFam(res.nuevos);
-    if (res.cambian.length) h += '<h3>Se actualizan</h3><div class="imp-lista">' + res.cambian.map(function (x) { return '<div><b>' + esc(x.ing.nombre) + ':</b> ' + esc(x.campos.map(function (k) { return NOM_CAMPO_ING[k] || k; }).join(', ')) + (x.avisos.length ? ' <span class="sub">(' + esc(x.avisos.join('; ')) + ')</span>' : '') + '</div>'; }).join('') + '</div>';
-    if (res.notas.length) h += '<h3>Sin cambios</h3><div class="imp-lista">' + res.notas.map(function (t) { return '<div>' + esc(t) + '</div>'; }).join('') + '</div>';
+    var conAl = res.cambian.filter(function (x) { return x.nota && x.nota.hay; }), sinD = res.cambian.filter(function (x) { return x.nota && x.nota.sinDatos; }).length, hayN = res.cambian.some(function (x) { return x.nota; });
+    if (hayN) h += '<div class="avisos"><b>Este archivo trae alérgenos escritos en «Notas».</b> Se añaden a lo que ya hay: nunca se quita ninguno. Quedan por confirmar hasta mirar la etiqueta.' + (sinD ? ' ' + plural(sinD, 'producto viene sin datos y no cambia', 'productos vienen sin datos y no cambian') + ': «sin datos» no es «sin alérgenos».' : '') + '</div>';
+    if (conAl.length) h += '<h3>Alérgenos que se añaden · ' + conAl.length + '</h3><div class="imp-lista">' + conAl.map(function (x) { return '<div><b>' + esc(x.ing.nombre) + ':</b> ' + esc(txtSuma(x.nota)) + '</div>'; }).join('') + '</div>';
+    if (res.nuevos.length) h += '<h3>Nuevos</h3><div class="imp-lista">' + res.nuevos.map(function (d) { var al = alergenosPorNombre(d.nombre); if (d._nota) al = ordenAl(al.concat(d._nota.al.filter(function (a) { return al.indexOf(a) < 0; }))); return '<div><b>' + esc(d.nombre) + '</b> · ' + esc((d.categoria || 'Despensa') + ' · ' + (d.unidad || 'g')) + (al.length ? ' · <span class="sub">propuestos: ' + esc(nombresAl(al)) + '</span>' : '') + etqFam(d) + '</div>'; }).join('') + '</div>' + chkFam(res.nuevos);
+    var otros = res.cambian.filter(function (x) { return x.campos.length; });
+    if (otros.length) h += '<h3>' + (hayN ? 'Otros datos que se actualizan' : 'Se actualizan') + '</h3><div class="imp-lista">' + otros.map(function (x) { return '<div><b>' + esc(x.ing.nombre) + ':</b> ' + esc(x.campos.map(function (k) { return NOM_CAMPO_ING[k] || k; }).join(', ')) + (x.avisos.length ? ' <span class="sub">(' + esc(x.avisos.join('; ')) + ')</span>' : '') + '</div>'; }).join('') + '</div>';
+    if (res.notas.length) h += '<h3>' + (hayN ? 'Para revisar' : 'Sin cambios') + '</h3><div class="imp-lista">' + res.notas.map(function (t) { return '<div>' + esc(t) + '</div>'; }).join('') + '</div>';
     var n = res.nuevos.length + res.cambian.length;
     h += '<div class="fila-btns"><button class="btn borde" onclick="A.cerrar()">Cancelar</button>' + (n ? '<button class="btn" id="impOk">Importar ' + n + '</button>' : '') + '</div>';
     modal('Importar ingredientes', h);
     if (!n) return;
     $('#impOk').onclick = function () {
-      var hoy = hoyT(), cats = categorias(); ponFam(res.nuevos);
+      var hoy = hoyT(), cats = categorias(), camb = {}, nAl = 0; ponFam(res.nuevos);
       res.nuevos.forEach(function (d) {
         var al = alergenosPorNombre(d.nombre);
         var i = { nombre: d.nombre, unidad: d.unidad || 'g', categoria: d.categoria || (cats.indexOf('Despensa') >= 0 ? 'Despensa' : cats[0]), alergenos: ordenAl(al),
@@ -3945,6 +3994,7 @@
           precio: d.precio || 0, precioFecha: d.precio ? hoy : '', alFuente: 'Por el nombre (importado) · ' + hoy };
         if (esNatural(i)) { i.revisar = false; i.alFuente = 'Automático · producto natural (importado) · ' + hoy; }   // 0.6.5
         if (window.CONFIG.TRAZAS) i.trazas = [];
+        if (d._nota) aplicaNota(i, sumaDeNota(d.notas, i));
         if (d.proveedor) i.proveedor = d.proveedor; else if (d.proveedorTxt) i.proveedorTxt = d.proveedorTxt;
         if (d.notas) i.notas = d.notas;
         if (d.familia) i.familia = d.familia;
@@ -3956,9 +4006,13 @@
         Object.keys(x.d).forEach(function (k) { i[k] = x.d[k]; });
         if (i.proveedor && i.proveedorTxt) delete i.proveedorTxt;
         if (x.d.precio != null) i.precioFecha = x.d.precio > 0 ? hoy : '';
+        if (x.nota) { var n2 = sumaDeNota(i.notas, i); if (n2 && n2.hay) nAl++; if (aplicaNota(i, n2)) camb[i.id] = 1; }
         Datos.poner('ingredientes', i);
       });
-      cerrar(); toast('Importados: ' + plural(res.nuevos.length, 'nuevo', 'nuevos') + ' y ' + plural(res.cambian.length, 'actualizado', 'actualizados') + '.');
+      var pl = 0;
+      if (Object.keys(camb).length) Datos.lista('platos').forEach(function (p) { if (p.estado === 'aprobado' && p.ingredientes.some(function (y) { return camb[y.ing]; })) { p.estado = 'pendiente'; Datos.poner('platos', p); pl++; } });
+      if (nAl) recomendarCopia();
+      cerrar(); toast('Importados: ' + plural(res.nuevos.length, 'nuevo', 'nuevos') + ' y ' + plural(res.cambian.length, 'actualizado', 'actualizados') + (nAl ? '. Alérgenos añadidos a ' + nAl : '') + (pl ? ' · ' + plural(pl, 'plato vuelve', 'platos vuelven') + ' a revisión' : '') + '.');
       if (rutaActual() === '/ingredientes') render(); else ir('/ingredientes');
     };
   }
