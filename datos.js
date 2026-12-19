@@ -596,7 +596,7 @@
       var col = c.coleccion;
       if (r.estado === 'ok') {
         var l = D[col] || [], i = indicePorId(l, c.id);
-        if (i >= 0 && l[i].mod === c.mod) { l[i].mod = r.mod; if (nombre) l[i].por = nombre; }
+        if (i >= 0 && (l[i].mod === c.mod || l[i].mod === c.modAnterior)) { /* 0.8.5: dos guardados en el mismo milisegundo */ l[i].mod = r.mod; if (nombre) l[i].por = nombre; }
         cola.forEach(function (o) { if (o.coleccion === col && o.id === c.id) o.modAnterior = r.mod; });
       } else if (r.estado === 'conflicto' && c.previo && r.actual && mismoContenido(c.previo, r.actual)) {
         // 0.6.10: lo que hay en la hoja es mi propio cambio anterior (su respuesta se perdió): se repite con la fecha buena
