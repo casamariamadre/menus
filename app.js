@@ -2089,6 +2089,13 @@
     pintar(html);
   }
 
+  /** 0.8.7: quién cocina un servicio, junto a «Comida» o «Cena» (para elegir platos pensando en ella). */
+  function cocineraServ(s, bloq) {
+    if (s.turno !== 'comida' && s.turno !== 'cena') return '';
+    var x = estadoTurno(s.id), n = x.turnos.map(function (t) { return esc(t.nombre || '¿?'); }).join(' / ');
+    if (x.estado === 'libre') return bloq ? '' : ' <span class="cocinera-serv falta">Sin cocinera</span>';
+    return ' <span class="cocinera-serv' + (x.estado === 'confirmado' || bloq ? '' : ' duda') + '" title="Cocinera">' + n + (x.estado === 'confirmado' || bloq ? '' : ' · por confirmar') + '</span>';
+  }
   function vistaDias(e) {
     var bloq = eventoBloqueado(e);
     var html = '<div class="segmento peq"><button class="' + (estado.modoDias === 'detalle' ? 'activo' : '') + '" onclick="A.modoDias(\'detalle\')">Detalle</button>' +
@@ -2101,7 +2108,7 @@
       servs.forEach(function (s) {
         if (s.fecha !== diaAnt) { html += '<div class="dia-l">' + cap(fechaLarga(s.fecha)) + '</div>'; diaAnt = s.fecha; }
         var v = vistaServicio(s);
-        html += '<div class="serv-l"><span class="turno-l">' + turnoN(s.turno) + '</span><span class="platos-l">' + (v.filas.length ? v.filas.map(function (x) {
+        html += '<div class="serv-l"><span class="turno-l">' + turnoN(s.turno) + cocineraServ(s, bloq) + '</span><span class="platos-l">' + (v.filas.length ? v.filas.map(function (x) {
           var c = CURSOS.filter(function (cc) { return cc.id === x.curso; })[0];
           return '<button class="plato-l" ' + (bloq ? 'disabled' : 'onclick="A.tocarPlato(\'' + jsq(s.id) + '\',\'' + x.curso + '\',\'' + jsq(x.id) + '\')"') + '><span class="sub">' + c.corto + '</span> ' + esc(x.nombre) + '</button>';
         }).join('') : '<button class="plato-l ambar" onclick="A.ir(\'/servicio/' + jsq(s.id) + '\')">Sin menú · asignar</button>') + '</span></div>';
@@ -2120,7 +2127,7 @@
       v.especiales.forEach(function (es) {
         filas += '<div class="fila especial"><span class="izq">' + esc(es.comensal) + ' → ' + esc(es.platos.length ? es.platos.map(function (p) { return p.nombre; }).join(', ') : 'sin asignar') + '</span><span class="der">1</span></div>';
       });
-      html += '<div class="tarjeta fina toca" onclick="A.ir(\'/servicio/' + jsq(s.id) + '\')"><div class="servicio-cab"><b>' + turnoN(s.turno) + '</b>' +
+      html += '<div class="tarjeta fina toca" onclick="A.ir(\'/servicio/' + jsq(s.id) + '\')"><div class="servicio-cab"><span><b>' + turnoN(s.turno) + '</b>' + cocineraServ(s, bloq) + '</span>' +
         (s.modalidad ? '<span class="etiqueta modalidad">' + esc(s.modalidad) + '</span>' : '') + (s.revisarEsp ? '<span class="etiqueta corregir">revisar raciones especiales</span>' : '') + '</div>' + filas + '</div>';
     });
     return html;
@@ -2285,7 +2292,9 @@
     var totalServ = racionesServicio(s);
     var mods = (Datos.meta().modalidades || []).slice();
     if (s.modalidad && mods.indexOf(s.modalidad) < 0) mods = mods.concat([s.modalidad]);
-    var html = '<div class="sub" style="margin-bottom:10px">' + esc(nombreEv(e)) + ' · ' + e.personas + ' personas' + (eventoPasado(e) ? ' · <b>corrigiendo lo que se sirvió</b>' : '') + '</div>';
+    var html = '<div class="guardar-fijo"><button class="btn" onclick="A.listoServicio(\'' + jsq(s.id) + '\')">Listo</button>' +
+      '<button class="btn sec" onclick="A.guardarMenu(\'' + jsq(s.id) + '\')">Guardar como menú</button><span class="sub peq">Los cambios se guardan solos.</span></div>' +
+      '<div class="sub" style="margin-bottom:10px">' + esc(nombreEv(e)) + ' · ' + e.personas + ' personas' + cocineraServ(s) + (eventoPasado(e) ? ' · <b>corrigiendo lo que se sirvió</b>' : '') + '</div>';
     if (s.fecha < e.entrada || s.fecha > e.salida) html += '<div class="avisos fuerte">⚠︎ Este servicio queda fuera de las fechas del evento (' + rango(e) + '). Revísalo o elimínalo.</div>';
     if (s.revisarEsp) html += '<div class="avisos"><b>⚠︎ Se cambió un plato:</b> revisa que las raciones especiales siguen siendo correctas.<br><button class="btn mini" style="margin-top:6px" onclick="A.espRevisadas(\'' + jsq(s.id) + '\')">Ya están revisadas</button></div>';
     html += '<div class="tarjeta"><h2>Modalidad del grupo</h2><div class="chips">' + mods.map(function (m) {
@@ -2343,10 +2352,7 @@
       '<div class="fila especial"><span class="izq">Raciones especiales</span><span class="der">' + (s.especiales || []).length + '</span></div>' +
       '<div class="fila"><b class="izq">Total</b><b class="der">' + num(totalServ) + '</b></div></div>';
 
-    html += '<button class="btn ancho" onclick="A.listoServicio(\'' + jsq(s.id) + '\')">Listo</button>' +
-      '<div class="fila-btns"><button class="btn sec" onclick="A.guardarMenu(\'' + jsq(s.id) + '\')">Guardar como menú</button>' +
-      '<button class="btn peligro" onclick="A.borrarServicio(\'' + jsq(s.id) + '\')">Eliminar servicio</button></div>' +
-      '<p class="sub peq" style="text-align:center">Los cambios se guardan solos.</p>';
+    html += '<div class="fila-btns"><button class="btn peligro" onclick="A.borrarServicio(\'' + jsq(s.id) + '\')">Eliminar servicio</button></div>';
     pintar(html);
   }
 
@@ -2393,7 +2399,7 @@
     if (filtroElegir.clave !== sid + destino) filtroElegir = { clave: sid + destino, tipo: esEsp ? 'todos' : curso, txt: '' };
     var cursoN = (CURSOS.filter(function (c) { return c.id === curso; })[0] || {}).nombre || '';
     titulo(esEsp ? 'Plato para ' + cod : reemplaza ? 'Cambiar ' + cursoN.toLowerCase() : 'Elegir ' + cursoN.toLowerCase(), '/servicio/' + sid);
-    var html = '<div class="sub" style="margin-bottom:8px">' + esc(nombreEv(e)) + ' · ' + cap(fechaCorta(s.fecha)) + ' · ' + s.turno + '</div>';
+    var html = '<div class="sub" style="margin-bottom:8px">' + esc(nombreEv(e)) + ' · ' + cap(fechaCorta(s.fecha)) + ' · ' + s.turno + cocineraServ(s) + '</div>';
     if (reemplaza) html += '<div class="tarjeta fina">Sustituye a <b>' + esc(nombrePlato(reemplaza)) + '</b></div>';
     if (com) html += '<div class="tarjeta fina"><b>' + esc(com.cod) + '</b> · ' + esc(textoAlComensal(com)) + ' ' + iconosDe(com.alergias, 'p') + '<div class="sub peq">Solo se muestran platos sin sus alérgenos. Puedes añadir varios.</div></div>';
     var alergiasGrupo = [];
@@ -2691,11 +2697,11 @@
       '<button class="btn sec" onclick="A.editarPlato(\'' + jsq(p.id) + '\')">Editar</button></div>' +
       '<div class="tarjeta"><div class="servicio-cab"><span class="etiqueta ' + st.clase + '">' + st.nombre + '</span><span class="sub">' + tipoN(p.tipo) + ' · ' + esc(familiaN(p.familia)) + '</span></div>';
     if (p.estado === 'corregir' && p.comentario) html += '<div class="avisos" style="margin:10px 0 0;background:var(--error-suave);color:var(--error)"><b>Corrección pedida:</b> ' + esc(p.comentario) + '</div>';
+    var revisar = p.ingredientes.map(function (x) { return ingrediente(x.ing); }).filter(function (i) { return i && i.revisar; });
     html += '<h3>Alérgenos (automáticos)</h3>' + (als.length ? '<div class="leyenda" style="font-size:14px;color:var(--texto)">' + als.map(function (a) { return '<span>' + AL.icono(a, 'g') + esc(AL.info(a).nombre) + '</span>'; }).join('') + '</div>' :
-      '<div><span class="sin-al">✓</span> Sin alérgenos</div>') + '</div>';
+      revisar.length || !p.ingredientes.length ? '<div class="sub">Ninguno marcado</div>' : '<div><span class="sin-al">✓</span> Sin alérgenos</div>') + '</div>';
     var trz = window.CONFIG.TRAZAS ? trazasPlato(p) : [];
     if (trz.length) html += '<p class="sub" style="margin:6px 2px">Puede contener trazas de: ' + esc(nombresAl(trz)) + '</p>';
-    var revisar = p.ingredientes.map(function (x) { return ingrediente(x.ing); }).filter(function (i) { return i && i.revisar; });
     if (revisar.length) html += '<div class="avisos">⚠︎ Alérgenos sin confirmar en: ' + esc(revisar.map(function (i) { return i.nombre; }).join(', ')) + '. Ya se cuentan los propuestos; los confirman la supervisora o administración con la etiqueta.</div>';
     html += '<h3>Ingredientes · por persona</h3><div class="tarjeta fina">' + (p.ingredientes.length ? p.ingredientes.map(function (x) {
       var i = ingrediente(x.ing);

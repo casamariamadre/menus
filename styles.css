@@ -811,3 +811,12 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
 .ing-guardar .error-txt { margin: 6px 0 0; }
 /* 0.8.6 · familias: en el móvil, los botones debajo del nombre */
 @media (max-width: 560px) { .fila-fam { flex-wrap: wrap; } .fila-fam .izq { flex: 1 0 100%; } }
+
+/* 0.8.7 · cocinera junto a «Comida» o «Cena», y botones del servicio arriba */
+.cocinera-serv { display: inline-block; margin-left: 6px; padding: 1px 9px; border-radius: 999px; background: var(--ok-suave); color: #14532D; font-size: 13px; font-weight: 600; line-height: 1.5; text-transform: none; letter-spacing: 0; }
+.cocinera-serv.duda { background: #FBE3B5; color: #6B4300; }
+.cocinera-serv.falta { background: #FBE4E1; color: #A12622; }
+.lista-dias .serv-l { grid-template-columns: 250px 1fr; }
+.lista-dias .turno-l .cocinera-serv { font-size: 12px; }
+@media (max-width: 760px) { .lista-dias .serv-l { grid-template-columns: 1fr; gap: 2px; padding-bottom: 8px; } }
+@media (max-width: 560px) { .guardar-fijo .btn.sec { padding: 8px 14px; } .guardar-fijo .btn ~ .sub { font-size: 11px; line-height: 1.2; } }
