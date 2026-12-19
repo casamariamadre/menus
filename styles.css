@@ -796,3 +796,10 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
 .coc-barra .cena { background: #DCD3EA; color: #3B2A5C; }
 .coc-barra .pend { background: var(--prov-suave); color: #5C3D08; }
 .coc-barra .libre { background: var(--error-suave); color: #8A1C12; }
+
+/* ---------- 0.8.4: ficha del servicio dentro del cuadrante ---------- */
+.cq-chip.viendo { outline: 2px solid var(--pri); outline-offset: 2px; }
+.ficha-cuad { margin: 4px 0 10px; border: 1.5px solid var(--linea); border-radius: 10px; background: var(--fondo); }
+.ficha-cuad .ficha-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 0; font-size: 15px; color: var(--texto); }
+.ficha-cuad .ficha-cab .btn { flex: none; white-space: nowrap; }
+.ficha-cuad .ficha-turno { margin: 0; }

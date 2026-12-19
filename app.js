@@ -688,22 +688,40 @@
   };
 
   // 0.5.13: la app recuerda el camino; «‹», Guardar y Cancelar vuelven a donde se venía.
-  var pilaNav = [], navVuelta = false, scrollVuelta = 0, scrolls = {};
+  // 0.8.4: cada paso guarda su posición y, en Turnos, lo que se estaba viendo. «‹» y el botón atrás del móvil hacen lo mismo:
+  // cada entrada del historial del navegador lleva su número (history.state.mmN) y así se distingue volver de avanzar.
+  var pilaNav = [], pilaPos = [], pilaFoto = [], navVuelta = false, regreso = false, volviendo = false, scrollVuelta = 0, fotoVuelta = null, forzarPaso = false;
+  var histRutas = [], histN = 0;
   function rutaActual() { return (location.hash || '#/panel').slice(1); }
   function anotarNav() {
-    var p = rutaActual(), i = pilaNav.lastIndexOf(p);
-    navVuelta = false;
-    if (estado.pilaReset) { estado.pilaReset = false; pilaNav = [p]; return; }
+    var p = rutaActual(), i = pilaNav.lastIndexOf(p), st = null, porHistorial = false, forzado = forzarPaso;
+    var atras = volviendo; volviendo = false;
+    forzarPaso = false; navVuelta = false; regreso = false; fotoVuelta = null;
+    try {
+      st = history.state;
+      if (st && typeof st.mmN === 'number') { porHistorial = st.mmN !== histN; histN = st.mmN; }
+      else { histN++; history.replaceState({ mmN: histN }, ''); histRutas.length = histN; }
+      histRutas[histN] = p;
+    } catch (e) { /* sin historial: «‹» sigue funcionando con la pila */ }
+    function dejar(n) { pilaNav = pilaNav.slice(0, n); pilaPos = pilaPos.slice(0, n); pilaFoto = pilaFoto.slice(0, n); }
+    if (estado.pilaReset) { estado.pilaReset = false; dejar(0); pilaNav.push(p); return; }
     if (pilaNav.length && pilaNav[pilaNav.length - 1] === p) return;
-    if (i >= 0) { pilaNav = pilaNav.slice(0, i + 1); navVuelta = true; scrollVuelta = scrolls[p] || 0; return; }
-    pilaNav.push(p); if (pilaNav.length > 40) pilaNav.shift();
+    if (i >= 0 && !(forzado && !porHistorial)) { scrollVuelta = pilaPos[i] || 0; fotoVuelta = pilaFoto[i] || null; dejar(i + 1); navVuelta = true; regreso = porHistorial || atras; return; }
+    if (porHistorial) dejar(0);                                       // atrás del navegador hasta algo anterior al último toque en la barra
+    pilaNav.push(p); if (pilaNav.length > 40) { pilaNav.shift(); pilaPos.shift(); pilaFoto.shift(); }
   }
   function anterior() { return pilaNav.length > 1 ? pilaNav[pilaNav.length - 2] : null; }
-  function volver(defecto) { ir(anterior() || defecto); }
-  window.addEventListener('scroll', function () { scrolls[rutaActual()] = window.scrollY; }, { passive: true });
+  function volver(defecto) {
+    var a = anterior();
+    volviendo = true;
+    if (a && histRutas[histN - 1] === a) { history.back(); return; }
+    ir(a || defecto);
+  }
+  window.addEventListener('scroll', function () { if (pilaNav[pilaNav.length - 1] === rutaActual()) pilaPos[pilaNav.length - 1] = window.scrollY; }, { passive: true });
   function titulo(vista, atras) {
     $('#tituloVista').textContent = vista;
     var b = $('#btnAtras');
+    if (!atras && vista !== 'Entrar') atras = anterior();               // 0.8.4: también en las pantallas principales, si se llega desde otro sitio
     if (atras) { b.hidden = false; b.onclick = function () { volver(atras); }; } else b.hidden = true;
     document.title = vista + ' · Menús María Madre';
   }
@@ -785,9 +803,9 @@
     if (r !== 'gestor-demo') borradorGestor = null;
     try {
       switch (r) {
-        case 'panel': marcarMenu('panel'); if (estado.rutaAnt !== 'panel') estado.arbolPanel = {}; vPanel(); break;
+        case 'panel': marcarMenu('panel'); if (estado.rutaAnt !== 'panel' && !regreso) estado.arbolPanel = {}; vPanel(); break;
         case 'eventos': marcarMenu('eventos'); vEventos(); break;
-        case 'turnos': marcarMenu('turnos'); if (estado.rutaAnt !== 'turnos') { estado.arbolTurnos = estado.abrirTurno || {}; estado.abrirTurno = null; estado.arbolCuad = {}; if (!navVuelta) estado.semCuad = 2; if (estado.abrirCuad) { estado.tabTurnos = 'cuadrante'; estado.agrCuad = 'cocinera'; estado.arbolCuad = { n1: estado.abrirCuad.n1 }; estado.semCuad = estado.abrirCuad.sem; estado.abrirCuad = null; } } vTurnos(); break;
+        case 'turnos': marcarMenu('turnos'); entrarTurnos(a, b); vTurnos(); pilaFoto[pilaNav.length - 1] = fotoTurnos(); break;
         case 'pasados': marcarMenu('eventos'); vPasados(); break;
         case 'evento': marcarMenu('eventos'); vEvento(a); break;
         case 'servicio': marcarMenu('eventos'); vServicio(a); break;
@@ -797,14 +815,14 @@
         case 'precios': marcarMenu('compras'); vPrecios(); break;
         case 'ingredientes-tabla': marcarMenu('compras'); vIngTabla(); break;
         case 'compra-imprimir': marcarMenu('compras'); vCompraImprimir(a); break;
-        case 'platos': marcarMenu('platos'); if (['platos', 'plato', 'plato-editar'].indexOf(estado.rutaAnt) < 0) estado.arbolPlatos = {}; vPlatos(); break;
+        case 'platos': marcarMenu('platos'); if (!regreso && ['platos', 'plato', 'plato-editar'].indexOf(estado.rutaAnt) < 0) estado.arbolPlatos = {}; vPlatos(); break;
         case 'plato': marcarMenu('platos'); vPlato(a); break;
         case 'plato-editar': marcarMenu('platos'); vPlatoForm(a); break;
         case 'compras': marcarMenu('compras'); a ? vCompra(a) : vCompras(); break;
-        case 'ingredientes': marcarMenu('compras'); if (['ingredientes', 'ingrediente'].indexOf(estado.rutaAnt) < 0) { estado.arbolIng = {}; estado.buscaIng = ''; } vIngredientes(); break;
+        case 'ingredientes': marcarMenu('compras'); if (!regreso && ['ingredientes', 'ingrediente'].indexOf(estado.rutaAnt) < 0) { estado.arbolIng = {}; estado.buscaIng = ''; } vIngredientes(); break;
         case 'ingrediente': marcarMenu('compras'); vIngredienteForm(a); break;
         case 'mas': marcarMenu('mas'); vMas(); break;
-        case 'menus': marcarMenu('platos'); if (['menus', 'menu-editar'].indexOf(estado.rutaAnt) < 0) estado.arbolMenus = {}; vMenus(); break;
+        case 'menus': marcarMenu('platos'); if (!regreso && ['menus', 'menu-editar'].indexOf(estado.rutaAnt) < 0) estado.arbolMenus = {}; vMenus(); break;
         case 'menu-editar': marcarMenu('platos'); vMenuForm(a); break;
         case 'sugerencias': marcarMenu('mas'); vSugerencias(); break;
         case 'ayuda': marcarMenu('mas'); vAyuda(); break;
@@ -1779,14 +1797,16 @@
 
   // ===== 0.5.13 · Cuadrante de cobertura (Turnos) =====
   // 0.5.14: Cuadrante en árbol («Por evento | Por semana»), todo plegado y en acordeón. La versión plana es la que se imprime.
-  function chipCuad(s, conEv) {
+  function chipCuad(s, conEv, donde) {
+    var abS = estado.arbolCuad || {}, ver = abS.serv === s.id && (abS.donde || '') === (donde || '');
     var et = estadoTurno(s.id), ay = ayudaDe(s.id), yo = yoTurnos(), cl, txt;
     var n = function (t) { return t.persona === yo.id ? 'Tú' : t.nombre; };
     if (et.estado === 'libre') { cl = 'libre'; txt = 'Sin cubrir'; }
     else if (et.estado === 'conflicto') { cl = 'pend'; txt = et.turnos.map(n).join(' / '); }
     else { cl = et.estado === 'confirmado' ? 'ok' : 'pend'; txt = n(et.turnos[0]); }
     if (ay) cl += ' ayuda';
-    return '<button class="cq-chip ' + cl + '" onclick="A.cuadTurno(\'' + jsq(s.id) + '\')"><span class="cq-t">' + esc(turnoN(s.turno)) + '</span><span class="cq-n">' + esc(txt) + (ay ? ' · pide ayuda' : '') + '</span>' +
+    if (ver) cl += ' viendo';
+    return '<button class="cq-chip ' + cl + '" aria-expanded="' + ver + '" onclick="A.cuadTurno(\'' + jsq(s.id) + '\',\'' + (donde || '') + '\')"><span class="cq-t">' + esc(turnoN(s.turno)) + '</span><span class="cq-n">' + esc(txt) + (ay ? ' · pide ayuda' : '') + '</span>' +
       (conEv ? '<span class="cq-ev">' + esc(nombreEv(evento(s.evento))) + '</span>' : '') + '</button>';
   }
   // ===== Periodo del cuadrante: 2 semanas (15 días) al entrar; de 1 a 26 a elección =====
@@ -1842,8 +1862,9 @@
       if (!abierto) return;
       h += '<div class="rama" role="group">' + items.map(function (x) {
         var z = estadoServCoc(x);
-        return '<button class="nodo n2 serv ' + x.s.turno + '" role="treeitem" onclick="A.cuadTurno(\'' + jsq(x.s.id) + '\')"><span class="nodo-tit"><b>' + esc(cap(fechaCorta(x.s.fecha)) + ' · ' + turnoN(x.s.turno)) + '</b>' +
-          '<span class="sub">' + esc(nombreEv(evento(x.s.evento)) + ' · ' + num(racionesServicio(x.s)) + ' raciones') + '</span>' + (x.ay ? ETQ_AYUDA : '') + '</span><span class="etq-turno ' + z.c + '">' + z.t + '</span></button>';
+        var fi = fichaAbierta([x], '');
+        return '<button class="nodo n2 serv ' + x.s.turno + (fi ? ' abierto' : '') + '" role="treeitem" aria-expanded="' + !!fi + '" onclick="A.cuadTurno(\'' + jsq(x.s.id) + '\',\'\')"><span class="nodo-tit"><b>' + esc(cap(fechaCorta(x.s.fecha)) + ' · ' + turnoN(x.s.turno)) + '</b>' +
+          '<span class="sub">' + esc(nombreEv(evento(x.s.evento)) + ' · ' + num(racionesServicio(x.s)) + ' raciones') + '</span>' + (x.ay ? ETQ_AYUDA : '') + '</span><span class="etq-turno ' + z.c + '">' + z.t + '</span></button>' + fi;
       }).join('') + '</div>';
     }
     d.personas.forEach(function (p) { rama('p:' + p.id, p.nombre, p.items); });
@@ -1872,7 +1893,7 @@
     function porDias(lst) { var g = [], ix = {}; lst.forEach(function (x) { if (!ix[x.s.fecha]) { ix[x.s.fecha] = { k: x.s.fecha, items: [] }; g.push(ix[x.s.fecha]); } ix[x.s.fecha].items.push(x); }); return g; }
     if (enCurso.length) {
       html += '<div class="cq-bloque curso"><div class="cq-tit">En curso · ' + esc(curso.map(function (id) { return nombreEv(evento(id)); }).join(' · ')) + '</div>' +
-        porDias(enCurso).map(function (d) { return '<div class="cq-dia"><div class="cq-fecha"><b>' + esc(cap(fechaCorta(d.k))) + '</b></div><div class="cq-chips">' + d.items.map(function (x) { return chipCuad(x.s, false); }).join('') + '</div></div>'; }).join('') + '</div>';
+        porDias(enCurso).map(function (d) { return '<div class="cq-dia"><div class="cq-fecha"><b>' + esc(cap(fechaCorta(d.k))) + '</b></div><div class="cq-chips">' + d.items.map(function (x) { return chipCuad(x.s, false, 'curso'); }).join('') + '</div></div>' + fichaAbierta(d.items, 'curso'); }).join('') + '</div>';
     }
     if (agr === 'cocinera') return html + htmlArbolCocinera(ab);
     if (!resto.length) return html + '<div class="vacio">No hay' + (enCurso.length ? ' más' : '') + ' comidas ni cenas de eventos confirmados en este periodo.</div>';
@@ -1895,7 +1916,7 @@
         var k2 = g.k + '|' + d.k, ab2 = ab.n2 === k2, evs = [];
         d.items.forEach(function (x) { var nm = nombreEv(evento(x.s.evento)); if (evs.indexOf(nm) < 0) evs.push(nm); });
         arbol += nodoCuad(2, k2, cap(fechaLarga(d.k)), agr === 'semana' ? evs.join(' · ') : '', chipsTurnos(d.items), ab2);
-        if (ab2) arbol += '<div class="rama" role="group"><div class="cq-chips cq-rama">' + d.items.map(function (x) { return chipCuad(x.s, agr === 'semana' && evs.length > 1); }).join('') + '</div></div>';
+        if (ab2) arbol += '<div class="rama" role="group"><div class="cq-chips cq-rama">' + d.items.map(function (x) { return chipCuad(x.s, agr === 'semana' && evs.length > 1, ''); }).join('') + '</div>' + fichaAbierta(d.items, '') + '</div>';
       });
       arbol += '</div>';
     });
@@ -4379,6 +4400,49 @@
     return h;
   }
 
+  // ===== 0.8.4 · Pasos dentro de Turnos: «/turnos/<pestaña>/<vista>», para poder volver a donde se estaba =====
+  var TABS_TURNOS = ['cuadrante', 'todos', 'libres', 'mios', 'confirmar'];
+  function vistaTurnos(tab) { return tab === 'cuadrante' ? estado.agrCuad || 'evento' : estado.agrTurnos || 'evento'; }
+  function fotoTurnos() {
+    return JSON.stringify({ tabTurnos: estado.tabTurnos || 'cuadrante', agrTurnos: estado.agrTurnos || 'evento', agrCuad: estado.agrCuad || 'evento',
+      arbolTurnos: estado.arbolTurnos || {}, arbolCuad: estado.arbolCuad || {}, semCuad: semCuad() });
+  }
+  function entrarTurnos(tab, vista) {
+    if (regreso && fotoVuelta) Object.assign(estado, JSON.parse(fotoVuelta));
+    else {
+      if (estado.rutaAnt !== 'turnos') { estado.arbolTurnos = {}; estado.arbolCuad = {}; estado.semCuad = 2; }
+      estado.tabTurnos = TABS_TURNOS.indexOf(tab) >= 0 ? tab : 'cuadrante';   // desde la barra, siempre el cuadrante
+      if (tab === 'cuadrante' && ['evento', 'semana', 'cocinera'].indexOf(vista) >= 0) estado.agrCuad = vista;
+      if (tab && tab !== 'cuadrante' && ['evento', 'dia'].indexOf(vista) >= 0) estado.agrTurnos = vista;
+    }
+    if (estado.abrirTurno) { estado.arbolTurnos = estado.abrirTurno; estado.abrirTurno = null; }
+    if (estado.abrirCuad) { estado.arbolCuad = { n1: estado.abrirCuad.n1 }; estado.semCuad = estado.abrirCuad.sem; estado.abrirCuad = null; }
+    if (!tab) {                                                        // la dirección dice siempre qué se está viendo (recargar, volver)
+      var p = '/turnos/' + estado.tabTurnos + '/' + vistaTurnos(estado.tabTurnos);
+      try { history.replaceState(history.state, '', '#' + p); histRutas[histN] = p; pilaNav[pilaNav.length - 1] = p; } catch (e) { /* se queda «/turnos» */ }
+    }
+  }
+  /** Cambia de pestaña o de vista como un paso más. Si es justo de donde se venía, vuelve. «antes» prepara el estado. */
+  function irTurnos(tab, vista, antes) {
+    var t0 = estado.tabTurnos || 'cuadrante', v0 = vistaTurnos(t0);
+    tab = tab || t0; vista = vista || vistaTurnos(tab);
+    if (tab === t0 && vista === v0) { var y = window.scrollY; render(); window.scrollTo(0, y); return; }
+    var f = pilaFoto[pilaNav.length - 2]; f = f && /^\/turnos/.test(anterior() || '') ? JSON.parse(f) : null;
+    if (f && f.tabTurnos === tab && (tab === 'cuadrante' ? f.agrCuad : f.agrTurnos) === vista) { volver('/turnos'); return; }
+    if (antes) antes();
+    forzarPaso = true; ir('/turnos/' + tab + '/' + vista);
+  }
+  /** Ficha del servicio elegido dentro del cuadrante, con su título. */
+  function fichaCuad(x) {
+    return '<div class="ficha-cuad"><div class="ficha-cab"><b>' + esc(turnoN(x.s.turno) + ' del ' + fechaCorta(x.s.fecha) + ' · ' + nombreEv(evento(x.s.evento))) + '</b>' +
+      '<button class="btn borde mini" onclick="A.cuadTurno(\'' + jsq(x.s.id) + '\',\'' + (estado.arbolCuad.donde || '') + '\')">Cerrar</button></div>' + fichaTurno(x, yoTurnos()) + '</div>';
+  }
+  function fichaAbierta(items, donde) {
+    var ab = estado.arbolCuad || {};
+    var x = ab.serv && (ab.donde || '') === donde ? items.filter(function (y) { return y.s.id === ab.serv; })[0] : null;
+    return x ? fichaCuad(x) : '';
+  }
+
   function vTurnos() {
     titulo('Turnos de cocina');
     var pest = estado.tabTurnos || 'cuadrante', agr = estado.agrTurnos || 'evento', yo = yoTurnos();
@@ -4527,22 +4591,27 @@
   }
 
   var accionesTurnos = {
-    tabTurnos: function (k) { estado.tabTurnos = k; render(); },
-    agrTurnos: function (k) { estado.agrTurnos = k; render(); },
-    agrCuad: function (k) { estado.agrCuad = k; estado.arbolCuad = {}; render(); },
+    tabTurnos: function (k) { irTurnos(k); },
+    agrTurnos: function (k) { irTurnos(null, k); },
+    agrCuad: function (k) { irTurnos('cuadrante', k, function () { estado.arbolCuad = {}; }); },
     perCoc: function (p) { estado.perCoc = p; var y = window.scrollY; render(); window.scrollTo(0, y); },
     /** Del Panel a Turnos › Cuadrante › «Por cocinera», con esa persona abierta y semanas bastantes para ver lo suyo. */
     verCocinera: function (id, ultimo) {
       var dias = ultimo ? Math.round((fechaD(ultimo) - fechaD(hoyT())) / 864e5) : 0;
       estado.abrirCuad = { n1: id ? 'p:' + id : 'libres', sem: Math.max(2, Math.min(MAX_SEM, Math.ceil(dias / 7))) };
-      ir('/turnos');
+      forzarPaso = true; ir('/turnos/cuadrante/cocinera');
     },
     semCuadSel: function (el) {
       if (el.value !== 'otro') { A.semCuad(el.value); return; }
       el.value = String(semCuad());                                   // si se cancela, queda lo que había
       A.semCuadOtro();
     },
-    semCuad: function (n) { estado.tabTurnos = 'cuadrante'; estado.semCuad = Math.max(1, Math.min(MAX_SEM, Math.round(Number(n)) || 2)); var y = window.scrollY; render(); window.scrollTo(0, y); },
+    semCuad: function (n) {
+      n = Math.max(1, Math.min(MAX_SEM, Math.round(Number(n)) || 2)); cerrar();
+      estado.semCuad = n;
+      if ((estado.tabTurnos || 'cuadrante') === 'cuadrante') { var y = window.scrollY; render(); window.scrollTo(0, y); }
+      else { forzarPaso = true; ir('/turnos/cuadrante/' + vistaTurnos('cuadrante')); }
+    },
     semCuadOtro: function () {
       modal('Semanas a la vista', '<label class="campo"><span>¿Cuántas semanas? (de 1 a ' + MAX_SEM + ')</span><input class="entrada" id="scNum" type="number" inputmode="numeric" min="1" max="' + MAX_SEM + '" value="' + semCuad() + '"></label>' +
         '<p class="sub peq">' + MAX_SEM + ' semanas son seis meses.</p><p class="error-txt" id="scErr" hidden></p>' +
@@ -4558,6 +4627,7 @@
     arbolCuad: function (niv, k) {
       var ab = estado.arbolCuad || (estado.arbolCuad = {});
       if (niv === 1) { ab.n1 = ab.n1 === k ? null : k; ab.n2 = null; } else { ab.n2 = ab.n2 === k ? null : k; }
+      ab.serv = null;
       var y = window.scrollY; render(); window.scrollTo(0, y);
     },
     volver: function (def) { volver(def); },
@@ -4624,10 +4694,11 @@
       estado.hitoServ = estado.hitoServ === sid ? null : sid;
       var y = window.scrollY; render(); window.scrollTo(0, y);
     },
-    cuadTurno: function (sid) {
-      var s = servicio(sid); if (!s) return;
-      estado.arbolTurnos = { n1: 'e:' + s.evento, n2: 'e:' + s.evento + '|' + s.fecha, serv: sid };
-      estado.tabTurnos = 'todos'; estado.agrTurnos = 'evento'; render();
+    /** 0.8.4: en el cuadrante, la ficha del servicio se abre y se cierra ahí mismo. */
+    cuadTurno: function (sid, donde) {
+      var ab = estado.arbolCuad || (estado.arbolCuad = {}), ya = ab.serv === sid && ab.donde === (donde || '');
+      ab.serv = ya ? null : sid; ab.donde = ya ? null : (donde || '');
+      var y = window.scrollY; render(); window.scrollTo(0, y);
     },
     guardarPlazos: function () {
       var v = {}, mal = false;
@@ -4771,9 +4842,9 @@
     },
     verTurno: function (sid) {
       var s = servicio(sid); if (!s) return;
-      estado.tabTurnos = 'todos'; estado.agrTurnos = 'evento';
       var ab = { n1: 'e:' + s.evento, n2: 'e:' + s.evento + '|' + s.fecha, serv: sid };
-      if (rutaActual() === '/turnos') { estado.arbolTurnos = ab; render(); } else { estado.abrirTurno = ab; ir('/turnos'); }
+      if (estado.rutaAct === 'turnos' && estado.tabTurnos === 'todos' && (estado.agrTurnos || 'evento') === 'evento') { estado.arbolTurnos = ab; render(); return; }
+      estado.abrirTurno = ab; forzarPaso = true; ir('/turnos/todos/evento');
     },
     meLoQuedo: function (sid) {
       var yo = yoTurnos(), et = estadoTurno(sid), id = idTurno(sid, yo.id);
