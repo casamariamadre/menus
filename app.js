@@ -7062,6 +7062,46 @@
   Object.keys(accionesMenus).forEach(function (k) { window.A[k] = accionesMenus[k]; });
 
   // =====================================================================
+  // VERSIÓN NUEVA (0.9.8): mira si se ha publicado otra y avisa; nunca recarga sola
+  // =====================================================================
+  var verMirada = 0, verNueva = '';
+  function esMayor(a, b) {
+    var x = a.split('.').map(Number), y = b.split('.').map(Number);
+    for (var i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+    return false;
+  }
+  function versionDe(t) { return (/VERSION:\s*'([\d.]+)'/.exec(t) || [])[1] || ''; }
+  function bajar(f, modo) { return fetch(f, { cache: modo }).then(function (x) { if (!x.ok) throw new Error(f); return x.text(); }); }
+  /** Pregunta por la versión publicada, como mucho una vez por minuto (con ↻, siempre). */
+  function mirarVersion(ya) {
+    if (location.protocol.indexOf('http') !== 0 || document.hidden || (!ya && Date.now() - verMirada < 60000)) return Promise.resolve();
+    verMirada = Date.now();
+    return bajar('config.js', 'no-store').then(function (t) {
+      var v = versionDe(t);
+      if (v && esMayor(v, CONFIG.VERSION)) { verNueva = v; pintarVersion(); }
+    }).catch(function () {});
+  }
+  function pintarVersion() {
+    var c = $('#versionNueva');
+    if (!c) { c = document.createElement('div'); c.id = 'versionNueva'; c.className = 'version-nueva no-imprimir'; $('.barra').insertAdjacentElement('afterend', c); }
+    c.innerHTML = '<span>Hay una versión nueva</span><button class="btn mini" onclick="A.ponerVersion(this)">Actualizar</button>';
+    c.style.top = $('.barra').offsetHeight + 'px';
+  }
+  window.A.ponerVersion = function (b) {
+    var a = document.activeElement; if (a && a.type === 'search') a.blur();
+    if (editandoAhora()) { toast('Guarda o cierra antes lo que estás escribiendo'); return; }
+    var e = Datos.estadoConexion();
+    if (HOJA && (e.pendientes || e.enviando)) { toast('Aún se están guardando cambios. Prueba en unos segundos.'); return; }
+    b.disabled = true; b.textContent = 'Actualizando…';
+    // «reload» baja cada archivo de la red aunque el móvil tenga guardada una copia reciente
+    Promise.all(['./', 'index.html', 'comun.css', 'styles.css', 'alergenos.js', 'datos-demo.js', 'datos.js', 'app.js', 'config.js'].map(function (f) { return bajar(f, 'reload'); })).then(function (l) {
+      if (versionDe(l[l.length - 1]) !== verNueva) throw new Error('version');
+      if (editandoAhora()) { b.disabled = false; b.textContent = 'Actualizar'; return; }
+      Datos.guardarAhora(); location.reload();
+    }).catch(function () { b.disabled = false; b.textContent = 'Actualizar'; toast('No se ha podido actualizar. Revisa la conexión y prueba otra vez.'); });
+  };
+
+  // =====================================================================
   // ARRANQUE
   // =====================================================================
   function iniciar() {
@@ -7085,6 +7125,7 @@
           var b = this; if (b.disabled) return;
           b.disabled = true; b.classList.add('girando');
           var ini = Date.now();
+          mirarVersion(true);
           function fin(ok) {
             setTimeout(function () {                        // que el giro se vea al menos un momento
               b.disabled = false; b.classList.remove('girando');
@@ -7120,6 +7161,10 @@
       if ('serviceWorker' in navigator && location.protocol === 'https:') {
         navigator.serviceWorker.register('sw.js').catch(function () {});
       }
+      mirarVersion();
+      document.addEventListener('visibilitychange', function () { mirarVersion(); });
+      window.addEventListener('pageshow', function () { mirarVersion(); });
+      setInterval(function () { mirarVersion(); }, 15 * 60000);
     });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();

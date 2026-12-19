@@ -26,6 +26,10 @@ a { color: var(--pri); }
 .icono svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .aviso { background: #E8EEF9; color: #23406E; font-size: 13px; padding: 7px 16px; text-align: center; }
 
+/* Aviso de versión nueva: se queda pegado bajo la barra */
+.version-nueva { position: sticky; top: 60px; z-index: 19; display: flex; align-items: center; justify-content: center; gap: 12px; background: #E8EEF9; color: #23406E; font-size: 14px; font-weight: 600; padding: 8px 16px; border-bottom: 1px solid var(--linea); }
+@media print { .version-nueva { display: none !important; } }
+
 main { padding: 16px 16px calc(96px + var(--seguro-abajo)); max-width: 720px; margin: 0 auto; }
 
 /* ---------- Menú inferior ---------- */
