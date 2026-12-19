@@ -845,3 +845,9 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
 .fg input[type=checkbox] { width: 22px; height: 22px; flex: none; }
 .fg-cuerpo { padding: 0 12px 10px; }
 .fg-cuerpo label.it { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--linea); }
+
+/* 0.9.3 · alérgenos: el aviso salta al usarlos */
+.al-q { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: #FBE3B5; color: #6B4300; font-size: 13px; font-weight: 700; vertical-align: middle; }
+.mira-etq { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: #FBE3B5; color: #6B4300; font-size: 14px; }
+.ing-guardar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ing-guardar .error-txt { flex-basis: 100%; }

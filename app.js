@@ -458,7 +458,11 @@
     if (!lista || !lista.length) return '<span class="sin-al" title="Sin alérgenos">✓</span>';
     return '<span class="iconos">' + lista.map(function (a) { return AL.icono(a, tam); }).join('') + '</span>';
   }
-  function iconosPlato(p, tam) { return iconosDe(alergenosPlato(p), tam); }
+  /** 0.9.3: sin alérgenos marcados pero con algo sin confirmar, «?» en lugar de «✓». */
+  function iconosDuda(lista, duda, tam) { return duda && !(lista || []).length ? '<span class="al-q" title="Alérgenos sin confirmar">?</span>' : iconosDe(lista, tam); }
+  function iconosPlato(p, tam) { var l = alergenosPlato(p); return iconosDuda(l, !l.length && dudaAlPlato(p), tam); }
+  /** Nombres de los ingredientes de un plato que están sin confirmar. */
+  function dudasDePlato(p) { return ((p || {}).ingredientes || []).map(function (x) { return ingrediente(x.ing); }).filter(function (i) { return i && ingSinConfirmar(i); }).map(function (i) { return i.nombre; }); }
   function nombresAl(lista) { return (lista || []).map(function (a) { return AL.info(a).nombre.toLowerCase(); }).join(', '); }
   function textoAlComensal(c) {
     var base = nombresAl(c.alergias || []);
@@ -1050,6 +1054,7 @@
         case 'proveedores': marcarMenu('mas'); vProveedores(); break;
         case 'alergenos': marcarMenu('mas'); vAlPorConfirmar(); break;
         case 'alergenos-tabla': marcarMenu('mas'); vAlTabla(); break;
+        case 'alergenos-proveedores': marcarMenu('mas'); vAlProveedores(); break;
         case 'proveedor': marcarMenu('mas'); vProveedorForm(a); break;
         case 'plazos': marcarMenu('mas'); vPlazos(); break;
         case 'necesidades': marcarMenu('mas'); vNecesidades(a); break;
@@ -1105,9 +1110,9 @@
       if (noAprob.length) items = items.concat([{ txt: nombreEv(e) + ', ' + fechaCorta(s.fecha) + ': hay platos no aprobados en el menú', acc: "A.ir('/servicio/" + jsq(s.id) + "')" }]);
     });
 
-    Datos.lista('ingredientes').forEach(function (i) {
-      if (i.revisar) items = items.concat([{ txt: 'Alérgenos sin confirmar: «' + i.nombre + '» (mira la etiqueta)', acc: "A.ir('/ingrediente/" + jsq(i.id) + "')" }]);
-    });
+    // 0.9.3: una sola línea, y solo por lo que se va a servir (el resto del catálogo no avisa hasta usarlo)
+    var alp = alProximos().filter(function (x) { return x.usos.length; });
+    if (alp.length) items = items.concat([{ txt: plural(alp.length, 'ingrediente', 'ingredientes') + ' de los próximos menús con alérgenos por confirmar', acc: "A.ir('/alergenos')", fuerte: alp.some(function (x) { return x.para.length; }) }]);
     var m = Datos.meta();
     var dc = m.ultimaCopia ? difDias(m.ultimaCopia.slice(0, 10), hoy) : null;
     if (dc === null || dc > 7) items = items.concat([{ txt: dc === null ? 'Aún no has guardado ninguna copia de seguridad' : 'La última copia de seguridad es de hace ' + dc + ' días', acc: 'A.copia()', fuerte: true }]);
@@ -1364,7 +1369,7 @@
         var e = evento(s.evento), v = vistaServicio(s);
         total += v.racionesServicio;
         var filas = v.filas.map(function (x) {
-          return '<div class="fila"><span class="izq">' + esc(x.nombre) + ' ' + iconosDe(x.alergenos, 'p') + '</span><span class="der">' + num(v.raciones) + '</span></div>';
+          return '<div class="fila"><span class="izq">' + esc(x.nombre) + ' ' + iconosDuda(x.alergenos, x.duda, 'p') + '</span><span class="der">' + num(v.raciones) + '</span></div>';
         }).join('');
         if (!filas) filas = '<div class="fila"><span class="izq sub">Sin menú asignado</span></div>';
         if (v.especiales.length) filas += '<div class="fila especial"><span class="izq">Raciones especiales (' + v.especiales.map(function (x) { return x.comensal; }).join(', ') + ')</span><span class="der">' + v.especiales.length + '</span></div>';
@@ -1728,17 +1733,19 @@
   }
   function estadoAl(i) { if (!i) return ''; if (i.revisar) return 'duda'; if (i.revEtiqueta) return 'confirmado'; return 'claro'; }
   function puedoConfirmarAl() { return puedoProveedores(); }   // administración y supervisora
-  /** Ingredientes en duda, con el próximo servicio que los usa (para ordenar la lista «por confirmar»). */
-  function alPorConfirmar() {
-    var hoy = hoyT(), prox = {};
-    Datos.lista('servicios').filter(function (s) { return s.fecha >= hoy; }).sort(function (a, b) { return a.fecha < b.fecha ? -1 : 1; }).forEach(function (s) {
-      var pls = platosServicio(s).map(function (x) { return x.id; });
-      (s.especiales || []).forEach(function (es) { pls = pls.concat(es.platos || []); });
-      pls.forEach(function (pid) { var p = plato(pid); (p && p.ingredientes || []).forEach(function (x) { if (!prox[x.ing]) prox[x.ing] = s; }); });
+  /** 0.9.3: ingredientes sin confirmar que están en algún plato: { i, usos: [{ s, p }] por fecha, para: [comensales con ración especial], platos }. */
+  function alProximos() {
+    var hoy = hoyT(), m = {}, pon = function (iid) { if (iid in m) return m[iid]; var i = Datos.uno('ingredientes', iid); return (m[iid] = i && ingSinConfirmar(i) ? { i: i, usos: [], para: [], platos: [] } : null); };
+    Datos.lista('platos').forEach(function (p) { (p.ingredientes || []).forEach(function (x) { var o = pon(x.ing); if (o && o.platos.indexOf(p.nombre) < 0) o.platos.push(p.nombre); }); });
+    serviciosVivos().filter(function (s) { var e = evento(s.evento); return s.fecha >= hoy && e && eventoConMenu(e); }).sort(function (a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.turno === b.turno ? 0 : a.turno === 'comida' ? -1 : 1; }).forEach(function (s) {
+      var usa = function (pid, cod) { var p = plato(pid); (p && p.ingredientes || []).forEach(function (x) { var o = pon(x.ing); if (!o) return; if (!o.usos.some(function (u) { return u.s.id === s.id && u.p === p; })) o.usos.push({ s: s, p: p }); if (cod && o.para.indexOf(cod) < 0) o.para.push(cod); }); };
+      platosServicio(s).forEach(function (x) { usa(x.id, ''); });
+      (s.especiales || []).forEach(function (es) { (es.platos || []).forEach(function (pid) { usa(pid, es.comensal); }); });
     });
-    return Datos.lista('ingredientes').filter(function (i) { return i.revisar; }).map(function (i) { return { i: i, s: prox[i.id] || null }; })
-      .sort(function (a, b) { return (a.s ? a.s.fecha : '9') < (b.s ? b.s.fecha : '9') ? -1 : (a.s ? a.s.fecha : '9') > (b.s ? b.s.fecha : '9') ? 1 : a.i.nombre.localeCompare(b.i.nombre, 'es'); });
+    var f = function (x) { return x.usos.length ? x.usos[0].s.fecha : '9'; };
+    return Object.keys(m).map(function (k) { return m[k]; }).filter(Boolean).sort(function (a, b) { return f(a) < f(b) ? -1 : f(a) > f(b) ? 1 : a.i.nombre.localeCompare(b.i.nombre, 'es'); });
   }
+  function catalogoSinVer() { return Datos.lista('ingredientes').filter(function (i) { return i.revisar && !noAlimento(i); }); }
   /** Nombres parecidos (para no crear dos veces lo mismo). */
   function ingParecidos(nombre, excepto) {
     var t = norm(nombre || '').trim(); if (t.length < 3) return [];
@@ -2231,7 +2238,7 @@
       serviciosDe(e.id).forEach(function (s) {
         var pls = platosServicio(s).map(function (x) { return x.id; });
         (s.especiales || []).forEach(function (es) { pls = pls.concat(es.platos || []); });
-        pls.forEach(function (pid) { var p = plato(pid); (p && p.ingredientes || []).forEach(function (x) { var i = ingrediente(x.ing); if (i && i.revisar) dudas[i.id] = i; }); });
+        pls.forEach(function (pid) { var p = plato(pid); (p && p.ingredientes || []).forEach(function (x) { var i = ingrediente(x.ing); if (i && ingSinConfirmar(i)) dudas[i.id] = i; }); });
       });
       var l = Object.keys(dudas).map(function (k) { return dudas[k]; });
       if (l.length) html += '<div class="hc-al hc-duda"><b>⚠ Alérgenos sin confirmar</b> (se cuentan igual): ' + l.map(function (i) { return esc(i.nombre) + (i.alergenos.length ? ' (' + esc(nombresAl(i.alergenos)) + ')' : ''); }).join(' · ') + '</div>';
@@ -2248,7 +2255,7 @@
       if (et) html += '<div class="hc-linea">Cocina: ' + coc + (ay ? ' · <b>pide ayuda</b>' : aten ? ' · ayuda: ' + esc(aten.atendidaPor || '') : '') + '</div>';
       html += v.filas.length ? '<table class="hc-tabla"><tbody>' + v.filas.map(function (x) {
         var c = CURSOS.filter(function (cc) { return cc.id === x.curso; })[0];
-        return '<tr><td class="hc-curso">' + esc(c ? c.nombre : x.curso) + '</td><td>' + esc(x.nombre) + '</td><td class="hc-als">' + (x.alergenos.length ? esc(nombresAl(x.alergenos)) : '—') + '</td></tr>';
+        return '<tr><td class="hc-curso">' + esc(c ? c.nombre : x.curso) + '</td><td>' + esc(x.nombre) + '</td><td class="hc-als">' + (x.alergenos.length ? esc(nombresAl(x.alergenos)) : x.duda ? '<b>sin confirmar</b>' : '—') + '</td></tr>';
       }).join('') + '</tbody></table>' : '<div class="hc-falta">Sin menú asignado</div>';
       if (v.especiales.length) html += '<div class="hc-linea"><b>Raciones especiales:</b> ' + v.especiales.map(function (x) { return esc(x.comensal) + ': ' + (x.platos.length ? esc(x.platos.map(function (p) { return p.nombre; }).join(', ')) : '<span class="hc-falta">sin plato</span>'); }).join(' · ') + '</div>';
       var conEsp = v.especiales.map(function (x) { return x.comensal; });
@@ -2256,6 +2263,12 @@
         var no = v.filas.filter(function (x) { return x.alergenos.some(function (a) { return (c.alergias || []).indexOf(a) >= 0; }); });
         return no.length ? c.cod + ' no puede comer: ' + no.map(function (x) { return x.nombre; }).join(', ') : '';
       }).filter(Boolean);
+      var dudC = v.cerrado ? [] : comensalesServ(s).filter(function (c) { return conEsp.indexOf(c.cod) < 0; }).map(function (c) {
+        var du = v.filas.filter(function (x) { return x.duda && !x.alergenos.some(function (a) { return (c.alergias || []).indexOf(a) >= 0; }); });
+        return du.length ? c.cod + ': ' + du.map(function (x) { return x.nombre; }).join(', ') : '';
+      }).filter(Boolean);
+      if (!v.cerrado) (s.especiales || []).forEach(function (es) { var du = (es.platos || []).filter(function (pid) { return dudaAlPlato(plato(pid) || {}); }); if (du.length) dudC.push(es.comensal + ': ' + du.map(nombrePlato).join(', ')); });
+      if (dudC.length) html += '<div class="hc-linea hc-aviso">⚠︎ Sin confirmar, no servir hasta mirar la etiqueta → ' + esc(dudC.join(' · ')) + '</div>';
       if (choques.length) html += '<div class="hc-linea hc-aviso">⚠︎ ' + esc(choques.join(' · ')) + '</div>';
       html += '<div class="hc-notas">Notas / extras:</div></div>';
     });
@@ -2346,7 +2359,7 @@
       var v = vistaServicio(s);
       var filas = v.filas.map(function (x) {
         var c = CURSOS.filter(function (cc) { return cc.id === x.curso; })[0];
-        return '<div class="fila"><span class="izq"><span class="curso">' + c.nombre + '</span><br>' + esc(x.nombre) + ' ' + iconosDe(x.alergenos, 'p') +
+        return '<div class="fila"><span class="izq"><span class="curso">' + c.nombre + '</span><br>' + esc(x.nombre) + ' ' + iconosDuda(x.alergenos, x.duda, 'p') +
           (x.estado && x.estado !== 'aprobado' ? ' <span class="etiqueta pendiente">no aprobado</span>' : '') + '</span><span class="der">' + num(v.raciones) + '</span></div>';
       }).join('');
       if (!filas) filas = '<div class="fila"><span class="izq ambar">Sin menú · toca para asignar</span></div>';
@@ -2387,7 +2400,7 @@
       var g = grupos[f.id]; if (!g) return;
       html += '<h3>' + esc(f.nombre) + ' · ' + g.length + '</h3><div class="tarjeta fina">' + g.map(function (y) {
         var c = CURSOS.filter(function (cc) { return cc.id === y.x.curso; })[0];
-        return '<div class="fila' + (bloq ? '' : ' toca" onclick="A.tocarPlato(\'' + jsq(y.s.id) + '\',\'' + y.x.curso + '\',\'' + jsq(y.x.id) + '\')') + '"><span class="izq">' + esc(y.x.nombre) + ' ' + iconosDe(y.x.alergenos, 'p') +
+        return '<div class="fila' + (bloq ? '' : ' toca" onclick="A.tocarPlato(\'' + jsq(y.s.id) + '\',\'' + y.x.curso + '\',\'' + jsq(y.x.id) + '\')') + '"><span class="izq">' + esc(y.x.nombre) + ' ' + iconosDuda(y.x.alergenos, y.x.duda, 'p') +
           '<br><span class="sub peq">' + cap(fechaCorta(y.s.fecha)) + ' · ' + y.s.turno + ' · ' + c.nombre.toLowerCase() + '</span></span></div>';
       }).join('') + '</div>';
     });
@@ -2560,12 +2573,15 @@
           if (!window.CONFIG.TRAZAS) return '';
           var tz = platosServicio(s).filter(function (x) { var p = plato(x.id); return p && choca.indexOf(x) < 0 && trazasPlato(p).some(function (a) { return (c.alergias || []).indexOf(a) >= 0; }); });
           return tz.length ? '<br><span class="sub peq" style="color:#8A5A00">Ojo, puede tener trazas: ' + esc(tz.map(function (x) { return nombrePlato(x.id); }).join(', ')) + '</span>' : '';
+        })() + (function () {
+          var du = (s.especiales || []).some(function (es) { return es.comensal === c.cod; }) ? [] : platosServicio(s).filter(function (x) { return choca.indexOf(x) < 0 && dudaAlPlato(plato(x.id) || {}); });
+          return du.length ? '<br><span class="sub peq" style="color:#8A4B00"><b>Sin confirmar, no servir hasta comprobarlo: ' + esc(du.map(function (x) { return nombrePlato(x.id); }).join(', ')) + '</b></span>' : '';
         })() + '</span>' + iconosDe(c.alergias, 'p') + '</div>';
     });
     if ((s.especiales || []).length) {
       html += '<div class="sub" style="margin-top:10px;font-weight:600">Raciones especiales en este servicio</div>';
       s.especiales.forEach(function (es, i) {
-        var ps = (es.platos || []).map(function (pid) { var p = plato(pid); return p ? esc(p.nombre) + ' ' + iconosPlato(p, 'p') : '¿?'; });
+        var ps = (es.platos || []).map(function (pid) { var p = plato(pid); return p ? esc(p.nombre) + ' ' + iconosPlato(p, 'p') + (dudaAlPlato(p) ? ' <span class="etiqueta pendiente">sin confirmar</span>' : '') : '¿?'; });
         html += '<div class="fila especial"><span class="izq"><b>' + esc(es.comensal) + '</b> → ' + (ps.length ? ps.join(' · ') : '<i>sin plato</i>') +
           '<br><button class="enlace" style="padding:2px 0" onclick="A.ir(\'/elegir/' + jsq(s.id) + '/esp-' + encodeURIComponent(es.comensal) + '\')">+ Añadir plato</button>' +
           (ps.length ? ' <button class="enlace" style="padding:2px 0;margin-left:10px;color:var(--texto-2)" onclick="A.vaciarEsp(\'' + jsq(s.id) + '\',' + i + ')">Vaciar</button>' : '') + '</span>' +
@@ -2590,7 +2606,7 @@
     html += '<div class="sub" style="margin-bottom:10px">' + esc(nombreServ(s)) + ' · ' + personasServ(s) + ' personas' + (s.modalidad ? ' · ' + esc(s.modalidad) : '') + '</div>';
     html += '<div class="tarjeta fina">' + (v.filas.length ? v.filas.map(function (x) {
       var c = CURSOS.filter(function (cc) { return cc.id === x.curso; })[0];
-      return '<div class="fila"><span class="izq"><span class="curso">' + c.nombre + '</span><br>' + esc(x.nombre) + ' ' + iconosDe(x.alergenos, 'p') + '</span><span class="der">' + num(v.raciones) + '</span></div>';
+      return '<div class="fila"><span class="izq"><span class="curso">' + c.nombre + '</span><br>' + esc(x.nombre) + ' ' + iconosDuda(x.alergenos, x.duda, 'p') + '</span><span class="der">' + num(v.raciones) + '</span></div>';
     }).join('') : '<p class="sub">Sin menú.</p>') + '</div>';
     if (v.especiales.length) html += '<h3>Raciones especiales</h3><div class="tarjeta fina">' + v.especiales.map(function (es) {
       return '<div class="fila especial"><span class="izq"><b>' + esc(es.comensal) + '</b> → ' + es.platos.map(function (p) { return esc(p.nombre) + ' ' + iconosDe(p.alergenos, 'p'); }).join(' · ') + '</span><span class="der">1</span></div>';
@@ -2629,7 +2645,7 @@
     titulo(esEsp ? 'Plato para ' + cod : reemplaza ? 'Cambiar ' + cursoN.toLowerCase() : 'Elegir ' + cursoN.toLowerCase(), '/servicio/' + sid);
     var html = '<div class="sub" style="margin-bottom:8px">' + esc(nombreServ(s)) + ' · ' + cap(fechaCorta(s.fecha)) + ' · ' + s.turno + cocineraServ(s) + '</div>';
     if (reemplaza) html += '<div class="tarjeta fina">Sustituye a <b>' + esc(nombrePlato(reemplaza)) + '</b></div>';
-    if (com) html += '<div class="tarjeta fina"><b>' + esc(com.cod) + '</b> · ' + esc(textoAlComensal(com)) + ' ' + iconosDe(com.alergias, 'p') + '<div class="sub peq">Solo se muestran platos sin sus alérgenos. Puedes añadir varios.</div></div>';
+    if (com) html += '<div class="tarjeta fina"><b>' + esc(com.cod) + '</b> · ' + esc(textoAlComensal(com)) + ' ' + iconosDe(com.alergias, 'p') + '<div class="sub peq">No salen los platos que llevan sus alérgenos. Los que tienen algo sin confirmar van aparte. Puedes añadir varios.</div>' + (String(com.otras || '').trim() ? '<div class="sub" style="color:var(--error)"><b>«' + esc(com.otras) + '»</b>: la app no puede comprobarlo. Mira tú los ingredientes.</div>' : '') + '</div>';
     var alergiasGrupo = [];
     comensalesServ(s).forEach(function (c) { (c.alergias || []).forEach(function (a) { if (alergiasGrupo.indexOf(a) < 0) alergiasGrupo = alergiasGrupo.concat([a]); }); });
     html += '<input class="entrada" id="buscaEleg" placeholder="Buscar plato…" value="' + esc(filtroElegir.txt) + '" style="margin-bottom:10px">';
@@ -2650,23 +2666,36 @@
       }).map(function (p) { return { p: p, u: ultimaVez(p.id, s.fecha, s.id) }; });
       ps.sort(function (a, b) { return a.p.nombre.localeCompare(b.p.nombre, 'es'); });
       var yaGrupo = platosServicio(s).map(function (x) { return x.id; });
-      $('#listaEleg').innerHTML = ps.length ? '<div class="tarjeta fina">' + ps.map(function (x) {
+      // 0.9.3: para alguien con alergias, lo que no es seguro va aparte y se avisa al elegirlo
+      var motivo = {};
+      if (com) ps.forEach(function (x) {
+        var dd = dudasDePlato(x.p), tz = window.CONFIG.TRAZAS ? trazasPlato(x.p).filter(function (a) { return (com.alergias || []).indexOf(a) >= 0; }) : [];
+        if (tz.length) motivo[x.p.id] = 'Puede tener trazas de ' + nombresAl(tz); else if (dd.length) motivo[x.p.id] = 'Sin confirmar: ' + dd.join(', '); else if (dudaAlPlato(x.p)) motivo[x.p.id] = 'Sin ingredientes: no se sabe qué lleva';
+      });
+      A._motivoEsp = motivo;
+      var seg = ps.filter(function (x) { return !motivo[x.p.id]; }), dud = ps.filter(function (x) { return motivo[x.p.id]; });
+      var pinta = function (l) { return '<div class="tarjeta fina">' + l.map(function (x) {
         var ya = esEsp ? yaEsp.indexOf(x.p.id) >= 0 : yaGrupo.indexOf(x.p.id) >= 0;
         var reciente = x.u.dias !== null && x.u.dias <= 7;
         var als = alergenosPlato(x.p);
         var afecta = !esEsp && als.filter(function (a) { return alergiasGrupo.indexOf(a) >= 0; }).length;
-        return '<div class="fila toca" onclick="A.elegido(\'' + jsq(sid) + '\',\'' + jsq(destino) + '\',\'' + jsq(x.p.id) + '\')"><span class="izq">' + esc(x.p.nombre) + ' ' + iconosDe(als, 'p') +
+        return '<div class="fila toca" onclick="A.elegido(\'' + jsq(sid) + '\',\'' + jsq(destino) + '\',\'' + jsq(x.p.id) + '\')"><span class="izq">' + esc(x.p.nombre) + ' ' + iconosDuda(als, !als.length && dudaAlPlato(x.p), 'p') +
+          (motivo[x.p.id] ? '<br><span class="sub peq" style="color:#8A4B00"><b>' + esc(motivo[x.p.id]) + '</b></span>' : '') +
           '<br><span class="sub peq' + (reciente ? ' ambar' : '') + '">' + esc(x.u.txt) + (x.p.familia ? ' · ' + esc(familiaN(x.p.familia)) : '') + '</span>' +
           (afecta ? '<br><span class="sub peq" style="color:var(--error)">Afecta a alguien del grupo: necesitará ración especial</span>' : '') + '</span>' +
           '<span class="der" style="color:' + (ya ? 'var(--ok)' : 'var(--linea)') + ';font-size:22px">' + (ya ? '●' : '○') + '</span></div>';
-      }).join('') + '</div>' : '<div class="vacio">No hay platos aprobados con ese filtro.</div>';
+      }).join('') + '</div>'; };
+      $('#listaEleg').innerHTML = !ps.length ? '<div class="vacio">No hay platos aprobados con ese filtro.</div>' : !com ? pinta(ps) :
+        (seg.length ? pinta(seg) : '<div class="vacio">Ningún plato con todo confirmado y sin sus alérgenos.</div>') +
+        (dud.length ? '<h3>Sin confirmar · no servir hasta comprobarlo</h3>' + pinta(dud) : '');
     }
     lista();
     $('#buscaEleg').oninput = function () { filtroElegir.txt = this.value; lista(); };
   }
 
-  function elegido(sid, destino, pid) {
-    var s = servicio(sid);
+  function elegido(sid, destino, pid, seguro) {
+    var s = servicio(sid), mot = destino.indexOf('esp-') === 0 && !seguro && (A._motivoEsp || {})[pid];
+    if (mot) { confirmar('«' + nombrePlato(pid) + '» para ' + decodeURIComponent(destino.slice(4)) + '. ' + mot + '. No se puede servir hasta comprobarlo con la etiqueta.', 'Ponerlo y comprobarlo', function () { elegido(sid, destino, pid, true); }, true); return; }
     if (destino.indexOf('esp-') === 0) {
       var cod = decodeURIComponent(destino.slice(4));
       s.especiales = s.especiales || [];
@@ -2677,7 +2706,7 @@
       }
       if (es.platos.indexOf(pid) < 0) es.platos = es.platos.concat([pid]);
       Datos.poner('servicios', s);
-      toast('Añadido para ' + cod);
+      toast('Añadido para ' + cod + (seguro ? ': queda por comprobar' : ''));
       ir('/servicio/' + sid);
       return;
     }
@@ -2691,7 +2720,8 @@
     } else if (l.indexOf(pid) < 0) l = l.concat([pid]);
     s.platos[curso] = l;
     Datos.poner('servicios', s);
-    if (!reemplaza || !(s.especiales || []).length) toast(reemplaza ? 'Plato cambiado' : 'Plato añadido');
+    var dd = dudasDePlato(plato(pid));
+    if (!reemplaza || !(s.especiales || []).length) toast((reemplaza ? 'Plato cambiado' : 'Plato añadido') + (dd.length ? '. Antes del ' + fechaCorta(s.fecha) + ', comprobad los alérgenos de: ' + dd.join(', ') : ''));
     var volver = estado.volverEleg || '/servicio/' + sid; estado.volverEleg = null;
     ir(volver);
   }
@@ -2931,7 +2961,7 @@
       '<button class="btn sec" onclick="A.editarPlato(\'' + jsq(p.id) + '\')">Editar</button></div>' +
       '<div class="tarjeta"><div class="servicio-cab"><span class="etiqueta ' + st.clase + '">' + st.nombre + '</span><span class="sub">' + tipoN(p.tipo) + ' · ' + esc(familiaN(p.familia)) + '</span></div>';
     if (p.estado === 'corregir' && p.comentario) html += '<div class="avisos" style="margin:10px 0 0;background:var(--error-suave);color:var(--error)"><b>Corrección pedida:</b> ' + esc(p.comentario) + '</div>';
-    var revisar = p.ingredientes.map(function (x) { return ingrediente(x.ing); }).filter(function (i) { return i && i.revisar; });
+    var revisar = p.ingredientes.map(function (x) { return ingrediente(x.ing); }).filter(function (i) { return i && ingSinConfirmar(i); });
     html += '<h3>Alérgenos (automáticos)</h3>' + (als.length ? '<div class="leyenda" style="font-size:14px;color:var(--texto)">' + als.map(function (a) { return '<span>' + AL.icono(a, 'g') + esc(AL.info(a).nombre) + '</span>'; }).join('') + '</div>' :
       revisar.length || !p.ingredientes.length ? '<div class="sub">Ninguno marcado</div>' : '<div><span class="sin-al">✓</span> Sin alérgenos</div>') + '</div>';
     var trz = window.CONFIG.TRAZAS ? trazasPlato(p) : [];
@@ -2970,7 +3000,7 @@
     b.ingredientes.forEach(function (x, k) {
       var i = ingrediente(x.ing);
       html += '<div class="fila"><span class="izq">' + (i ? '<button type="button" class="enlace ing-al" onclick="A.alIngPlato(\'' + jsq(i.id) + '\')" title="Ver o corregir sus alérgenos">' + esc(i.nombre) + '</button> ' : '¿? ') + (i && i.alergenos.length ? iconosDe(i.alergenos, 'p') : '') +
-        (i && i.revisar ? ' <span class="etiqueta pendiente">sin confirmar</span>' : '') + '</span>' +
+        (i && ingSinConfirmar(i) ? ' <span class="etiqueta pendiente">sin confirmar</span>' : '') + '</span>' +
         '<input class="entrada" type="number" step="any" min="0" inputmode="decimal" style="width:90px;min-height:38px;padding:6px 8px;text-align:right" value="' + x.cant + '" onchange="A.cantIng(' + k + ', this.value)"><span class="sub" style="width:30px">' + (i ? i.unidad : '') + '</span>' +
         '<button class="quitar" aria-label="Quitar" onclick="A.quitarIng(' + k + ')">' + SVG.x + '</button></div>';
     });
@@ -2978,7 +3008,7 @@
       '<button class="enlace" onclick="A.ingRapido()">¿No está? Crear ingrediente</button>' +
       (b.ingredientes.length ? '<p class="sub peq">Toca el nombre de un ingrediente para ver o corregir sus alérgenos.</p>' : '') +
       '<p class="sub peq">Si usáis un producto comercial (merluza empanada congelada, preparado de paella…), ponedlo como un solo ingrediente con los alérgenos de su etiqueta.</p></div>';
-    var als = alergenosPlato(b), dudaAl = b.ingredientes.map(function (x) { return ingrediente(x.ing); }).filter(function (i) { return i && i.revisar; });
+    var als = alergenosPlato(b), dudaAl = b.ingredientes.map(function (x) { return ingrediente(x.ing); }).filter(function (i) { return i && ingSinConfirmar(i); });
     html += '<div class="tarjeta fina"><b>Alérgenos del plato:</b> ' + (als.length ? iconosDe(als) + ' <span class="sub">' + esc(nombresAl(als)) + '</span>' : (dudaAl.length || !b.ingredientes.length ? '<span class="sub">ninguno marcado</span>' : '<span class="sin-al">✓</span> ninguno')) +
       (dudaAl.length ? '<div class="avisos" style="margin:8px 0 0">⚠︎ Alérgenos sin confirmar en: ' + esc(dudaAl.map(function (i) { return i.nombre; }).join(', ')) + '. Mira la etiqueta.</div>' : '') + '</div>';
     html += '<div class="tarjeta"><label class="campo"><span>Margen de compra propio (%) · vacío = el general (' + margenGen + ' %)</span><input class="entrada" type="number" min="0" max="100" inputmode="numeric" id="pMargen" value="' + (b.margen != null ? b.margen : '') + '" placeholder="' + margenGen + '"></label>' +
@@ -2998,6 +3028,7 @@
       b.ingredientes = b.ingredientes.concat([{ ing: v, cant: i.unidad === 'ud.' ? 1 : 100 }]);
       vPlatoForm(id);
       var ult = $$('#vista input[type=number]'); ult = ult[ult.length - 2]; if (ult) { ult.focus(); ult.select(); }
+      if (ingSinConfirmar(i)) ventanaIng(Datos.uno('ingredientes', v), null, null, 'plato');   // 0.9.3: el aviso salta al usarlo
     }, function (t) { ingRapido(t); });
   }
   function guardarPlato() {
@@ -3049,13 +3080,19 @@
     $('#modal').onclick = function (ev) { if (ev.target === this) v(); };
   }
   /** 0.8.6: ventana de ingrediente con alérgenos y trazas. Sirve para crear (ing = null) y para corregir los de uno que ya existe. */
-  function ventanaIng(ing, nom, alCrear) {
+  function ventanaIng(ing, nom, alCrear, modo) {   // modo (0.9.3): 'plato' = recién añadido a un plato; 'etiqueta' = con el producto delante
     var s = { id: ing ? ing.id : 'rapido', ventana: true, prop: null, fuente: '', off: '', etiqueta: false,
       b: ing ? { nombre: ing.nombre, marca: ing.marca || '' } : { nombre: typeof nom === 'string' && nom ? cap(nom) : '', unidad: 'g', categoria: categorias().indexOf('Despensa') >= 0 ? 'Despensa' : categorias()[0], marca: '', congelado: false },
       sel: ing ? ing.alergenos.slice() : [], tr: ing && ing.trazas ? ing.trazas.slice() : [] };
+    if (modo === 'plato' && ing) {   // los que suele llevar por su nombre, ya marcados: mejor avisar de más
+      var prob = alergenosTipicos(ing.nombre).filter(function (a) { return s.sel.indexOf(a) < 0; });
+      if (prob.length) { s.sel = ordenAl(s.sel.concat(prob)); s.tr = s.tr.filter(function (a) { return prob.indexOf(a) < 0; }); s.fuente = 'Probable por el nombre · ' + hoyT(); }
+    }
+    var puedeEt = !!ing && modo === 'etiqueta' && puedoConfirmarAl();
     s.repintar = function () {
       var caja = $('#modal .modal-caja'), y = caja && $('#qOk') ? caja.scrollTop : s.y || 0, b = s.b;
-      modal(ing ? 'Alérgenos de ' + ing.nombre : 'Nuevo ingrediente', '<div class="ing-guardar"><button class="btn" id="qOk">' + (ing ? 'Guardar' : 'Crear y añadir') + '</button><p class="error-txt" id="qErr" hidden></p></div>' + (ing ? '' :
+      modal(ing ? 'Alérgenos de ' + ing.nombre : 'Nuevo ingrediente', '<div class="ing-guardar"><button class="btn" id="qOk">' + (puedeEt ? 'Comprobado: guardar' : modo === 'plato' ? 'Seguir' : ing ? 'Guardar' : 'Crear y añadir') + '</button>' + (puedeEt ? '<button class="btn borde" id="qSin">Guardar sin confirmar</button>' : '') + '<p class="error-txt" id="qErr" hidden></p></div>' +
+        (modo === 'plato' ? '<div class="avisos"><b>Aún sin comprobar.</b> Ya está en el plato. ' + (s.sel.length ? 'Lo marcado es lo probable por su nombre; cámbialo si sabes más.' : 'Su nombre no da pistas: marca lo que sepas.') + ' La app os avisará para mirar la etiqueta antes de servirlo y al recibirlo.</div>' : puedeEt ? '<p class="sub">Mira la etiqueta o la ficha del proveedor, deja marcado lo que dice y pulsa «Comprobado».</p>' : modo === 'etiqueta' ? '<p class="sub">Puedes marcar lo que dice la etiqueta. Lo confirma la supervisora o administración.</p>' : '') + (ing ? '' :
         '<label class="campo"><span>Nombre</span><input class="entrada" id="qNom" value="' + esc(b.nombre) + '"></label>' +
         '<div class="dos"><label class="campo"><span>Unidad</span><select class="entrada" id="qUni">' + UNIDADES.map(function (u) { return '<option' + (b.unidad === u ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select></label>' +
         '<label class="campo"><span>Categoría</span><select class="entrada" id="qCat">' + categorias().map(function (c) { return '<option' + (b.categoria === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></label></div>' +
@@ -3064,7 +3101,7 @@
         '<h3>Toca los alérgenos que contiene</h3>' + htmlProponerAl(s, null) + selectorAl(s.sel, 'A.togAlIng') +
         '<button type="button" class="enlace" onclick="A.nuevoPropio(\'ing\')">+ Otro que no está en la lista (miel, girasol, kiwi…)</button>' +
         (window.CONFIG.TRAZAS ? '<h3>Puede contener trazas de</h3>' + selectorAl(s.tr, 'A.togTrIng') : '') +
-        (puedoConfirmarAl() ? '<label class="check" style="margin-top:12px"><input type="checkbox" id="qEti"' + (s.etiqueta ? ' checked' : '') + '> Los he comprobado en la etiqueta</label>' : '') +
+        (puedoConfirmarAl() && !puedeEt ? '<label class="check" style="margin-top:12px"><input type="checkbox" id="qEti"' + (s.etiqueta ? ' checked' : '') + '> Los he comprobado en la etiqueta</label>' : '') +
         '<p class="sub peq">Los productos elaborados o con marca quedan «por confirmar» hasta que la supervisora o administración los compruebe con la etiqueta.' + (ing ? ' Si cambias los alérgenos, los platos aprobados que lo llevan vuelven a revisión.' : '') + '</p>' +
         '', s.pintada);
       s.pintada = true;
@@ -3077,9 +3114,10 @@
         $('#qCong').onchange = function () { b.congelado = this.checked; };
       }
       if ($('#qEti')) $('#qEti').onchange = function () { s.etiqueta = this.checked; };
-      $('#qOk').onclick = guardar;
+      $('#qOk').onclick = function () { if (puedeEt) s.etiqueta = true; guardar(); };
+      if ($('#qSin')) $('#qSin').onclick = function () { s.etiqueta = false; guardar(true); };
     };
-    function guardar() {
+    function guardar(sinConf) {
       var b = s.b;
       if (!b.nombre.trim()) { var x = $('#qErr'); x.textContent = 'Escribe el nombre.'; x.hidden = false; return; }
       var i = ing ? Datos.uno('ingredientes', ing.id) : { nombre: b.nombre.trim(), unidad: b.unidad, categoria: b.categoria, presentacion: '', cantPres: 0, congelado: !!b.congelado, seccion: '', revEtiqueta: '', alergenos: [] };
@@ -3090,14 +3128,17 @@
       if (!ing) i.marca = b.marca.trim();
       if (s.fuente) { i.alFuente = s.fuente; if (s.off) i.offCodigo = s.off; }
       if (s.etiqueta && puedoConfirmarAl()) { i.revisar = false; i.revEtiqueta = hoyT() + ' por ' + ((Datos.persona() || {}).nombre || 'administración'); }
+      else if (sinConf === true) { i.revisar = true; i.revEtiqueta = ''; }
       else if (!ing || cambia || s.fuente) { i.revisar = alQuedaEnDuda(i); i.revEtiqueta = ''; }
+      if (modo === 'plato' && !s.etiqueta && !i.revisar && ingSinConfirmar(i)) i.revisar = true;
       i = Datos.poner('ingredientes', i);
       var n = cambia ? platosARevision(i.id) : 0;
       A._ing = null;
       if (!ing && alCrear) { cerrar(); alCrear(i); return; }
       if (!ing && borradorPlato) borradorPlato.ingredientes = borradorPlato.ingredientes.concat([{ ing: i.id, cant: i.unidad === 'ud.' ? 1 : 100 }]);
       cerrar(); renderQuieto();
-      toast(ing ? (n ? 'Guardado · ' + plural(n, 'plato vuelve', 'platos vuelven') + ' a revisión' : 'Guardado') : 'Ingrediente creado');
+      if (modo === 'plato' && !n) return;
+      toast(s.etiqueta ? '«' + i.nombre + '»: alérgenos confirmados' + (n ? ' · ' + plural(n, 'plato vuelve', 'platos vuelven') + ' a revisión' : '') : ing ? (n ? 'Guardado · ' + plural(n, 'plato vuelve', 'platos vuelven') + ' a revisión' : 'Guardado') : 'Ingrediente creado');
     }
     A._ing = s; s.repintar();
   }
@@ -3425,22 +3466,85 @@
     };
     return buscarOFF(n.concat(m).join(' ')).then(function (l) { return elige(l) || buscarOFF(i.nombre).then(elige); });
   }
-  /** 0.6.5: ingredientes con alérgenos sin confirmar, ordenados por el próximo servicio que los usa. */
+  /** 0.9.3: primero lo que se va a servir; el resto del catálogo, solo como número. */
   function vAlPorConfirmar() {
-    if (!puedoConfirmarAl()) { ir('/mas'); return; }
     titulo('Alérgenos por confirmar', '/mas');
-    var l = alPorConfirmar(), nat = l.filter(function (x) { return esNatural(x.i); });
-    var html = '<div class="btns-arriba"><button class="btn" onclick="A.ir(\'/alergenos-tabla\')">Verlos en tabla</button></div><p class="sub peq">Mientras no se confirman, sus alérgenos ya salen en platos y en la hoja de cocina (mejor avisar de más). Confírmalos con la etiqueta delante o con la ficha técnica del proveedor.</p>';
-    if (nat.length) html += '<div class="avisos"><b>' + plural(nat.length, 'producto natural', 'productos naturales') + '</b> (fruta, verdura, carne, pescado… sin marca ni congelar) pueden quedar <b>claros</b> con los alérgenos del nombre: ' +
-      esc(nat.map(function (x) { return x.i.nombre; }).join(', ')) + '.<br><button class="btn mini ok" style="margin-top:6px" onclick="A.darClaros()">Dejarlos claros (' + nat.length + ')</button></div>';
-    html += l.length ? '<div class="tarjeta fina">' + l.map(function (x) {
-      var p = x.s ? evento(x.s.evento) : null;
-      return '<div class="fila toca" onclick="A.ir(\'/ingrediente/' + jsq(x.i.id) + '\')"><span class="izq"><b>' + esc(x.i.nombre) + '</b> ' + (x.i.alergenos.length ? iconosDe(x.i.alergenos, 'p') : '') +
-        '<br><span class="sub">' + (x.s ? 'Próximo uso: ' + esc(cap(fechaCorta(x.s.fecha))) + ' · ' + turnoN(x.s.turno) + (p ? ' · ' + esc(nombreEv(p)) : '') : 'Sin servicios próximos') +
-        (x.i.alFuente ? ' · ' + esc(x.i.alFuente) : '') + (esNatural(x.i) ? ' · natural' : '') + '</span></span><span class="der">›</span></div>';
-    }).join('') + '</div>' : '<div class="vacio">No hay alérgenos por confirmar.</div>';
+    var puede = puedoConfirmarAl(), l = alProximos(), men = l.filter(function (x) { return x.usos.length; }), otros = l.filter(function (x) { return !x.usos.length; }), en = {};
+    l.forEach(function (x) { en[x.i.id] = 1; });
+    var cat = catalogoSinVer().filter(function (i) { return !en[i.id]; }), nat = puede ? catalogoSinVer().filter(esNatural) : [];
+    function fila(x) {
+      var us = x.usos.slice(0, 3).map(function (u) { return cap(fechaCorta(u.s.fecha)) + ' · ' + turnoN(u.s.turno) + ' · ' + u.p.nombre; });
+      return '<div class="fila"><span class="izq"><button type="button" class="enlace ing-al" onclick="A.alEtiqueta(\'' + jsq(x.i.id) + '\')"><b>' + esc(x.i.nombre) + '</b></button> ' + (x.i.alergenos.length ? iconosDe(x.i.alergenos, 'p') : '<span class="al-q" title="Ninguno marcado">?</span>') +
+        (x.para.length ? '<br><span class="sub" style="color:var(--error)"><b>Lo come alguien con alergias: ' + esc(x.para.join(', ')) + '</b></span>' : '') +
+        '<br><span class="sub">' + (us.length ? us.map(esc).join('<br>') + (x.usos.length > 3 ? '<br>y ' + plural(x.usos.length - 3, 'vez más', 'veces más') : '') : 'En: ' + esc(x.platos.join(', ')) + ' · sin fecha') + (x.i.proveedor ? '<br>' + esc(nombreProv(x.i.proveedor)) : '') + '</span></span>' +
+        '<button class="btn mini sec" onclick="A.alEtiqueta(\'' + jsq(x.i.id) + '\')">' + (puede ? 'Comprobar' : 'Ver') + '</button></div>';
+    }
+    var html = '<div class="btns-arriba">' + (puede ? '<button class="btn" onclick="A.ir(\'/alergenos-proveedores\')">Pedir a proveedores</button><button class="btn borde" onclick="A.ir(\'/alergenos-tabla\')">Ver en tabla</button>' : '') + '</div>' +
+      '<h3>En los próximos menús</h3>' + (men.length ? '<p class="sub peq">Estos son los que hay que mirar, por fecha. Con la etiqueta o la ficha del proveedor delante.</p><div class="tarjeta fina">' + men.map(fila).join('') + '</div>' : '<div class="vacio">Nada por confirmar en los próximos menús.</div>') +
+      (otros.length ? '<h3>En otros platos</h3><div class="tarjeta fina">' + otros.map(fila).join('') + '</div>' : '') +
+      (cat.length ? '<h3>Resto del catálogo</h3><div class="tarjeta fina"><p class="sub" style="margin:6px 0">' + plural(cat.length, 'producto sin verificar', 'productos sin verificar') + '. No hace falta hacer nada: la app avisará al ponerlos en un plato y al recibirlos.</p></div>' : '');
+    if (nat.length) html += '<div class="tarjeta fina"><details><summary>' + plural(nat.length, 'producto natural', 'productos naturales') + ' (fruta, verdura, carne, pescado… sin marca ni congelar)</summary><p class="sub peq">' + esc(nat.slice(0, 200).map(function (i) { return i.nombre; }).join(', ')) + (nat.length > 200 ? '…' : '') + '</p></details>' +
+      '<p class="sub peq">Pueden quedar claros con los alérgenos de su nombre.</p><button class="btn mini ok" onclick="A.darClaros()">Dejarlos claros (' + nat.length + ')</button></div>';
     pintar(html);
   }
+  // ---------- 0.9.3 · Pedir los alérgenos a cada proveedor ----------
+  /** Productos de comida sin confirmar de cada proveedor (por cualquiera de sus formatos activos). */
+  function alDeProveedores(todos) {
+    var us = usadosEnPlatos(), g = {}, n = 0;
+    Datos.lista('ingredientes').forEach(function (i) {
+      if (noAlimento(i) || !(todos || us[i.id]) || !ingSinConfirmar(i)) return;
+      var ps = {}; formatosDe(i).forEach(function (f) { if (f.activo !== false && f.proveedor && nombreProv(f.proveedor)) ps[f.proveedor] = f; });
+      var k = Object.keys(ps); if (!k.length) { n++; return; }
+      k.forEach(function (p) { (g[p] = g[p] || []).push({ i: i, f: ps[p], u: !!us[i.id] }); });
+    });
+    Object.keys(g).forEach(function (k) { g[k].sort(function (a, b) { return (b.u ? 1 : 0) - (a.u ? 1 : 0) || a.i.nombre.localeCompare(b.i.nombre, 'es'); }); });
+    return { g: g, sin: n };
+  }
+  function textoAlProv(pid, l) {
+    var p = Datos.uno('proveedores', pid) || {}, corto = l.length <= 25;
+    return 'Buenos días' + (p.contacto ? ', ' + p.contacto : '') + ':\n\nSomos la cocina de la Casa de Espiritualidad María Madre (Guadalajara). Para informar bien a las personas con alergias, necesitamos por escrito los alérgenos y las trazas de ' + (corto ? 'estos productos' : 'los ' + l.length + ' productos del Excel adjunto') + ', o su ficha técnica:\n\n' +
+      (corto ? l.map(function (x) { return '- ' + x.i.nombre + [x.f.marca, x.f.presentacion, x.f.ref ? 'ref. ' + x.f.ref : ''].filter(Boolean).map(function (t) { return ' · ' + t; }).join(''); }).join('\n') + '\n\n' : 'Basta con rellenarlo («Sí» si lo contiene, «Trazas» si puede contenerlo), poner «Sí» en «Datos completos» y devolvérnoslo.\n\n') + 'Muchas gracias.';
+  }
+  function vAlProveedores() {
+    if (!puedoConfirmarAl()) { ir('/mas'); return; }
+    titulo('Pedir alérgenos a proveedores', '/alergenos');
+    var todos = !!estado.alProvTodos, d = alDeProveedores(todos), ks = Object.keys(d.g).sort(function (a, b) { return d.g[b].length - d.g[a].length; });
+    var b = function (k, v, t, c) { return '<button class="btn mini ' + (c || 'borde') + '" onclick="A.alProv(\'' + jsq(k) + '\',\'' + v + '\')">' + t + '</button>'; };
+    var html = '<div class="segmento peq"><button class="' + (todos ? '' : 'activo') + '" onclick="A.alProvTodos(false)">Los de vuestros platos</button><button class="' + (todos ? 'activo' : '') + '" onclick="A.alProvTodos(true)">Todo el catálogo</button></div>' +
+      '<p class="sub peq">Productos sin confirmar de cada proveedor. Manda el mensaje o el Excel. Cuando devuelvan el Excel relleno: Compras › Ingredientes › «Importar Excel» (administración). Solo se leen las filas con «Datos completos: Sí».</p>';
+    html += ks.length ? ks.map(function (k) {
+      var l = d.g[k], p = Datos.uno('proveedores', k) || {};
+      return '<div class="tarjeta fina"><b>' + esc(nombreProv(k)) + '</b> · ' + plural(l.length, 'producto', 'productos') + '<div class="sub peq">' + esc(l.slice(0, 6).map(function (x) { return x.i.nombre; }).join(', ')) + (l.length > 6 ? '…' : '') + '</div>' +
+        '<div class="btns-arriba" style="margin:8px 0 0">' + b(k, 'excel', 'Excel para rellenar', 'sec') + (p.correo ? b(k, 'correo', 'Correo') : '') + b(k, 'copiar', 'Copiar mensaje') + '</div></div>';
+    }).join('') : '<div class="vacio">' + (todos ? 'No hay productos por confirmar con proveedor.' : 'No hay nada que pedir de lo que usáis en platos.') + '</div>';
+    if (d.sin) html += '<p class="sub peq">' + plural(d.sin, 'producto no tiene', 'productos no tienen') + ' proveedor puesto y no ' + (d.sin === 1 ? 'sale' : 'salen') + ' aquí. Se pone en su ficha o en Ingredientes › «Tabla».</p>';
+    pintar(html);
+  }
+  function excelAlProv(pid, l) {
+    cargarXLSX(function () {
+      var X = window.XLSX, als = todosAlergenos(), nom = nombreProv(pid), wb = X.utils.book_new();
+      var cab = ['ID', 'Nombre', 'Marca (solo informa)', 'Presentación (solo informa)', 'Referencia (solo informa)'].concat(als.map(function (a) { return AL.info(a).nombre; })).concat(['Datos completos', 'Observaciones (solo informa)']);
+      var ws = X.utils.aoa_to_sheet([cab].concat(l.map(function (x) { return [x.i.id, x.i.nombre, x.f.marca || x.i.marca || '', x.f.presentacion || '', x.f.ref || ''].concat(als.map(function () { return ''; })).concat(['', '']); })));
+      ws['!cols'] = [10, 38, 18, 22, 12].concat(als.map(function () { return 10; })).concat([11, 30]).map(function (w) { return { wch: w }; });
+      X.utils.book_append_sheet(wb, ws, 'Ingredientes');
+      var wa = X.utils.aoa_to_sheet([['Alérgenos de los productos de ' + nom], [''], ['1. En cada producto, escriba «Sí» en los alérgenos que contiene y «Trazas» en los que puede contener. Los demás, vacíos.'], ['2. Cuando la fila esté revisada, ponga «Sí» en «Datos completos», también si el producto no lleva ningún alérgeno. Las filas sin «Sí» no se tienen en cuenta.'], ['3. No cambie la columna ID.'], ['4. Si lo prefiere, mándenos las fichas técnicas.'], [''], ['Casa de Espiritualidad María Madre · ' + fechaLarga(hoyT())]]);
+      wa['!cols'] = [{ wch: 120 }]; X.utils.book_append_sheet(wb, wa, 'Cómo rellenar');
+      X.writeFile(wb, 'Alergenos_' + norm(nom).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') + '_' + hoyT() + '.xlsx');
+      toast('Excel descargado: ' + plural(l.length, 'producto', 'productos') + '.');
+    });
+  }
+  var accionesAlLatente = {
+    alProvTodos: function (v) { estado.alProvTodos = v; render(); },
+    alProv: function (pid, via) {
+      if (!puedoConfirmarAl()) return;
+      var l = alDeProveedores(!!estado.alProvTodos).g[pid] || [], p = Datos.uno('proveedores', pid); if (!l.length || !p) return;
+      if (via === 'excel') { excelAlProv(pid, l); return; }
+      var t = textoAlProv(pid, l);
+      if (via === 'copiar') copiarTexto(t);
+      else location.href = 'mailto:' + encodeURIComponent(p.correo).replace('%40', '@') + '?subject=' + encodeURIComponent('Alérgenos de sus productos · Casa María Madre') + '&body=' + encodeURIComponent(t);
+    },
+    alEtiqueta: function (id) { var i = Datos.uno('ingredientes', id); if (i) ventanaIng(i, null, null, 'etiqueta'); }
+  };
   function vIngredientes() {
     titulo('Ingredientes', '/compras');
     var html = '<div class="btns-arriba"><button class="btn" onclick="A.ir(\'/ingrediente/nuevo\')">+ Nuevo ingrediente</button>' + (puedoProveedores() ? '<button class="btn borde" onclick="A.ir(\'/ingredientes-tabla\')">Tabla</button><button class="btn borde" onclick="A.ir(\'/ingredientes-familias\')">Agrupar por familias</button>' : '') + (esAdmin() ? '<button class="btn borde" onclick="A.exportarCatalogo()">Exportar Excel</button><button class="btn borde" onclick="A.importarIng()">Importar Excel</button><a class="btn borde" href="modelo-ingredientes.xlsx" download="Ingredientes_alta_rapida.xlsx">Modelo de alta rápida</a>' : '') + '</div>' +
@@ -3969,10 +4073,15 @@
     var fi = filasHoja(wb, 'ingredientes') || [], vistos = {};
     fi.forEach(function (x) {
       var nom = txt(x['nombre']); if (!nom) return;
+      var deProv = 'datos completos' in x;   // 0.9.3: Excel devuelto por un proveedor: solo filas completas de productos que ya existen, y solo sus alérgenos
+      if (deProv) {
+        if (SI_NO(x['datos completos']) !== true) { res.sinCompletar = (res.sinCompletar || 0) + 1; return; }
+        if (!ingPorId[txt(x['id'])]) { res.errores.push({ hoja: 'Ingredientes', fila: x._fila, nombre: nom, txt: 'no reconozco el ID' }); return; }
+      }
       if (vistos[norm(nom)]) { res.errores.push({ hoja: 'Ingredientes', fila: x._fila, nombre: nom, txt: 'repetido (fila ' + vistos[norm(nom)] + ')' }); return; }
       vistos[norm(nom)] = x._fila;
       var ya = (txt(x['id']) && ingPorId[txt(x['id'])]) || ingPorN[norm(nom)] || null, d = {}, err = [], av = [];
-      if (ya && norm(nom) !== norm(ya.nombre)) d.nombre = nom;
+      if (ya && !deProv && norm(nom) !== norm(ya.nombre)) d.nombre = nom;
       if ('familia' in x) d.familia = txt(x['familia']);
       if ('categoria' in x) { var c = txt(x['categoria']); if (c) { var ic = catsN.indexOf(norm(c)); if (ic < 0) err.push('categoría «' + c + '»'); else d.categoria = cats[ic]; } }
       if ('unidad' in x) { var u = unidadExcel(x['unidad']); if (u === null) err.push('unidad «' + txt(x['unidad']) + '»'); else if (u) d.unidad = u; }
@@ -3990,7 +4099,7 @@
         });
         d.alergenos = ordenAl(al); if (window.CONFIG.TRAZAS) d.trazas = ordenAl(tr);
       }
-      var rev = 'etiqueta revisada' in x ? SI_NO(x['etiqueta revisada']) : '';
+      var rev = deProv ? true : 'etiqueta revisada' in x ? SI_NO(x['etiqueta revisada']) : '';
       if (rev === null) err.push('Etiqueta revisada «' + txt(x['etiqueta revisada']) + '» (Sí o vacío)');
       if (err.length) { res.errores.push({ hoja: 'Ingredientes', fila: x._fila, nombre: nom, txt: err.join(' · ') }); return; }
       if (!ya) {
@@ -4003,9 +4112,10 @@
       var campos = Object.keys(d).filter(function (k) { return JSON.stringify(k === 'alergenos' || k === 'trazas' ? ordenAl(ya[k] || []) : (ya[k] == null ? (k === 'congelado' ? false : '') : ya[k])) !== JSON.stringify(d[k]); });
       var alCambia = campos.indexOf('alergenos') >= 0 || campos.indexOf('trazas') >= 0;
       if (rev === true && (ya.revisar || alCambia || !ya.revEtiqueta)) { campos.push('confirmar'); }
-      if (campos.length) res.ingCambian.push({ i: ya, d: d, campos: campos, alCambia: alCambia, rev: rev === true, avisos: av });
+      if (campos.length) res.ingCambian.push({ i: ya, d: d, campos: campos, alCambia: alCambia, rev: rev === true, deProv: deProv, avisos: av });
       else if (av.length) res.avisos.push(ya.nombre + ': ' + av.join('; '));
     });
+    if (res.sinCompletar) res.avisos.push(plural(res.sinCompletar, 'fila sin', 'filas sin') + ' «Datos completos: Sí»: no se leen.');
     // ---- Formatos ----
     var ff = filasHoja(wb, 'formatos');
     if (ff) {
@@ -4091,7 +4201,7 @@
     res.ingCambian.forEach(function (x) {
       var i = Datos.uno('ingredientes', x.i.id); if (!i) return;
       Object.keys(x.d).forEach(function (k) { i[k] = x.d[k]; });
-      if (x.rev) { i.revisar = false; i.revEtiqueta = firma; confirmados[i.id] = 1; } else if (x.alCambia) { i.revisar = true; i.revEtiqueta = ''; i.alFuente = 'Excel · ' + hoy; }
+      if (x.rev) { i.revisar = false; i.revEtiqueta = firma; if (x.deProv) i.alFuente = 'Datos del proveedor' + (i.proveedor ? ' (' + nombreProv(i.proveedor) + ')' : '') + ' · ' + hoy; confirmados[i.id] = 1; } else if (x.alCambia) { i.revisar = true; i.revEtiqueta = ''; i.alFuente = 'Excel · ' + hoy; }
       cambiados[i.id] = i; nC++;
       if (x.alCambia) cambiadosAl[i.id] = 1;
     });
@@ -4296,7 +4406,7 @@
           '<div class="c-cab"><label class="c-hecho"><input type="checkbox" aria-label="Comprado" ' + (r.hecho ? 'checked' : '') + (bloq ? ' disabled' : '') + ' onchange="A.compra(\'' + jsq(eid) + '\',\'' + jsq(k) + '\',\'hecho\',this.checked)"></label>' +
           '<div class="c-nom"><span class="nom">' + esc(i.nombre) + '</span> ' + (i.alergenos.length ? iconosDe(i.alergenos, 'p') : '') +
           '<div class="sub peq">Necesario: <b>' + esc(cantidad(t.total, i.unidad)) + '</b>' + (i.presentacion ? ' <span class="sub">(' + esc(i.presentacion) + ')</span>' : '') + (costeLinea(t.total, i) != null ? ' · ≈ ' + euros(costeLinea(t.total, i)) : '') + (t.especial ? ' · incluye ración especial' : '') + (i.congelado ? ' · congelado' : '') + '</div>' +
-          avisoPocoHtml(t.total, i) + pedirA + paraPlatosHtml(k, t) + '</div></div>' +
+          avisoPocoHtml(t.total, i) + pedirA + paraPlatosHtml(k, t) + (ingSinConfirmar(ingrediente(k)) && !bloq ? (r.hecho ? '<div class="mira-etq"><b>Mira la etiqueta:</b> alérgenos sin comprobar. <button class="btn mini" onclick="A.alEtiqueta(\'' + jsq(k) + '\')">' + (puedoConfirmarAl() ? 'Comprobar' : 'Ver') + '</button></div>' : '<div class="sub peq" style="color:#8A4B00">Al recibirlo, mirar la etiqueta (alérgenos)</div>') : '') + '</div></div>' +
           '<div class="c-desp">' + DESPENSA.map(function (d) {
             return '<button class="chip-m ' + d.clase + (r.despensa === d.id ? ' activo' : '') + '"' + (bloq ? ' disabled' : '') + ' onclick="A.compra(\'' + jsq(eid) + '\',\'' + jsq(k) + '\',\'despensa\',\'' + d.id + '\')">' + d.txt + '</button>';
           }).join('') + '</div>' +
@@ -4348,6 +4458,7 @@
         return '<tr><td class="hc-c">☐</td><td class="hc-c">☐</td><td>' + esc(x.i.nombre) + (x.t.especial ? ' <span class="hc-mod">ración especial</span>' : '') +
           (x.t.platos && x.t.platos.length ? '<div class="hc-para">Para: ' + esc(x.t.platos.map(paraTexto).join(' · ')) + '</div>' : '') +
           (porP ? (x.i.presentacion ? '<div class="hc-para">' + esc(x.i.presentacion) + '</div>' : '') : x.i.proveedor ? '<div class="hc-para">' + esc(nombreProv(x.i.proveedor)) + (x.i.presentacion ? ' · ' + esc(x.i.presentacion) : '') + '</div>' : '') +
+          (ingSinConfirmar(ingrediente(x.i.id)) ? '<div class="hc-nota">⚠ Al recibir, mirar la etiqueta (alérgenos)</div>' : '') +
           (x.r.nota ? '<div class="hc-nota">' + esc(x.r.nota) + '</div>' : '') + '</td><td>' + esc(cant) + '</td><td class="hc-boli">' + esc(x.i.marca || '') + '</td><td class="hc-boli">' +
           (x.i.precio ? '<span class="hc-nota">' + euros(x.i.precio) + '</span>' : '') + '</td><td class="hc-boli"></td></tr>';
       }).join('') + '</tbody></table>');
@@ -4847,7 +4958,8 @@
     }
     if (!vistaReducida() && puedoProveedores()) html += '<h3>Platos</h3><div class="tarjeta fina">' + fila('/familias', 'Familias de platos', familias().length + ' familias · añadir, renombrar y ordenar') + '</div><h3>Compras</h3><div class="tarjeta fina">' + fila('/proveedores', 'Proveedores', plural(Datos.lista('proveedores').length, 'proveedor', 'proveedores') + ' · teléfonos, cómo y cuándo se pide, qué nos sirven') +
       fila('/alergenos-tabla', 'Alérgenos en tabla', 'Todos los ingredientes a la vez: filtrar, marcar en fila y proponer en bloque') +
-      fila('/alergenos', 'Alérgenos por confirmar', (function () { var n = Datos.lista('ingredientes').filter(function (i) { return i.revisar; }).length; return n ? plural(n, 'ingrediente', 'ingredientes') + ' · ordenados por el próximo servicio que los usa' : 'Ninguno: todos claros o confirmados'; })()) + '</div>';
+fila('/alergenos', 'Alérgenos por confirmar', (function () { var l = alProximos(), n = l.filter(function (x) { return x.usos.length; }).length, c = catalogoSinVer().length; return (n ? n + ' en los próximos menús' : 'Nada en los próximos menús') + (c ? ' · ' + num(c) + ' sin verificar en el catálogo' : ''); })()) +
+      fila('/alergenos-proveedores', 'Pedir alérgenos a proveedores', 'Mensaje o Excel para que cada uno los rellene') + '</div>';
     html += '<h3>Ajustes</h3><div class="tarjeta fina">' +
       (esAdmin() ? '' : '<p class="sub peq" style="margin:6px 0">Solo administración cambia los ajustes.</p>') +
       filaAcc('A.margenGeneral()', 'Margen de compra general', margenGen + ' % sobre las raciones (cada plato puede tener el suyo)') +
@@ -6587,6 +6699,10 @@
       Datos.poner('pedidos', p);
       toast(est === 'enviado' ? 'Pedido enviado: anotado' : est === 'recibido' ? 'Pedido recibido: marca lo que falte o el precio en cada línea' : 'Deshecho');
       renderQuieto();
+      if (est === 'recibido') {   // 0.9.3: con el producto en la mano es el momento de mirar la etiqueta
+        var mira = Object.keys(x.pide).map(ingrediente).filter(function (i) { return i && ingSinConfirmar(i); });
+        if (mira.length) modal('Mira estas etiquetas', '<p class="sub">Alérgenos sin comprobar en lo que acaba de llegar:</p><div class="tarjeta fina">' + mira.map(function (i) { return '<div class="fila"><span class="izq">' + esc(i.nombre) + '</span><button class="btn mini sec" onclick="A.alEtiqueta(\'' + jsq(i.id) + '\')">Comprobar</button></div>'; }).join('') + '</div><p class="sub peq">Si lo dejas para luego, siguen en la compra y en «Alérgenos por confirmar».</p><button class="btn ancho borde" onclick="A.cerrar()">Luego</button>');
+      }
     },
     cierreMarca: function (eid, k, v) { cierrePoner(eid, function (c) { if (v) c[k] = { por: yoTurnos().nombre, fecha: hoyT() }; else delete c[k]; }); },
     cierreOtros: function (eid, v) { cierrePoner(eid, function (c) { c.otros = String(v || '').trim(); }); },
@@ -6809,6 +6925,7 @@
   };
   Object.keys(accionesTurnos).forEach(function (k) { window.A[k] = accionesTurnos[k]; });
   Object.keys(accionesAlTabla).forEach(function (k) { window.A[k] = accionesAlTabla[k]; });
+  Object.keys(accionesAlLatente).forEach(function (k) { window.A[k] = accionesAlLatente[k]; });
   Object.keys(accionesFamIng).forEach(function (k) { window.A[k] = accionesFamIng[k]; });
   Object.keys(accionesUnion).forEach(function (k) { window.A[k] = accionesUnion[k]; });
   Object.keys(accionesFamilias).forEach(function (k) { window.A[k] = accionesFamilias[k]; });
