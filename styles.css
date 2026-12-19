@@ -836,3 +836,12 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
 .tabla-al td.nom { white-space: normal; min-width: 170px; max-width: 250px; padding: 6px 8px; line-height: 1.25; }
 .tabla-al td.nom a { display: block; padding: 2px 0; }
 .tabla-al td.c input { width: 22px; height: 22px; }
+
+/* 0.9.2 · agrupar por familias y cartel con alérgenos sin confirmar */
+.k-duda small { font-size: calc(12px * var(--f)); color: #8A4B00; font-weight: 600; white-space: nowrap; }
+.fg { padding: 0; }
+.fg summary { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; min-height: 44px; }
+.fg summary b { flex: 1; min-width: 0; }
+.fg input[type=checkbox] { width: 22px; height: 22px; flex: none; }
+.fg-cuerpo { padding: 0 12px 10px; }
+.fg-cuerpo label.it { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--linea); }

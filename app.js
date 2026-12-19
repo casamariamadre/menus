@@ -451,6 +451,9 @@
     });
     return ordenAl(Object.keys(set));
   }
+  /** 0.9.2: ¿puede faltar algún alérgeno? Ingrediente por confirmar, o elaborado sin ningún alérgeno marcado y sin etiqueta mirada. */
+  function ingSinConfirmar(i) { return !i || !noAlimento(i) && !!(i.revisar || !(i.alergenos || []).length && !i.revEtiqueta && alergenosTipicos(i.nombre).length); }
+  function dudaAlPlato(p) { var l = p.ingredientes || []; return !l.length || l.some(function (x) { return ingSinConfirmar(ingrediente(x.ing)); }); }
   function iconosDe(lista, tam) {
     if (!lista || !lista.length) return '<span class="sin-al" title="Sin alérgenos">✓</span>';
     return '<span class="iconos">' + lista.map(function (a) { return AL.icono(a, tam); }).join('') + '</span>';
@@ -737,7 +740,7 @@
   /** Foto fija de un servicio para eventos pasados ya cerrados. */
   function fotoServicio(s) {
     var e = evento(s.evento);
-    function pf(pid) { var p = plato(pid); return { id: pid, nombre: p ? p.nombre : '¿?', alergenos: p ? alergenosPlato(p) : [], familia: p ? p.familia : '' }; }
+    function pf(pid) { var p = plato(pid); return { id: pid, nombre: p ? p.nombre : '¿?', alergenos: p ? alergenosPlato(p) : [], duda: !p || dudaAlPlato(p), familia: p ? p.familia : '' }; }
     return {
       fecha: ahora(),
       personas: e ? e.personas : 0,
@@ -1025,6 +1028,7 @@
         case 'cartel': marcarMenu('eventos'); vCartel(a); break;
         case 'hoja': marcarMenu('eventos'); vHojaCocina(a); break;
         case 'precios': marcarMenu('compras'); vPrecios(); break;
+        case 'ingredientes-familias': marcarMenu('compras'); vFamIng(); break;
         case 'ingredientes-tabla': marcarMenu('compras'); vIngTabla(); break;
         case 'compra-imprimir': marcarMenu('compras'); vCompraImprimir(a); break;
         case 'platos': marcarMenu('platos'); if (!regreso && ['platos', 'plato', 'plato-editar'].indexOf(estado.rutaAnt) < 0) estado.arbolPlatos = {}; vPlatos(); break;
@@ -1334,7 +1338,7 @@
         cerrado: true,
         raciones: s.foto.raciones,
         racionesServicio: s.foto.racionesServicio != null ? s.foto.racionesServicio : (s.foto.raciones + (s.foto.especiales || []).length),
-        filas: [].concat.apply([], s.foto.platos.map(function (c) { return c.platos.map(function (p) { return { curso: c.curso, id: p.id, nombre: p.nombre, alergenos: p.alergenos, familia: p.familia }; }); })),
+        filas: [].concat.apply([], s.foto.platos.map(function (c) { return c.platos.map(function (p) { return { curso: c.curso, id: p.id, nombre: p.nombre, alergenos: p.alergenos, duda: !!p.duda, familia: p.familia }; }); })),
         especiales: s.foto.especiales.map(function (x) { return { comensal: x.comensal, platos: x.platos }; })
       };
     }
@@ -1342,7 +1346,7 @@
       cerrado: false,
       raciones: racionesGrupo(s),
       racionesServicio: racionesServicio(s),
-      filas: platosServicio(s).map(function (x) { var p = plato(x.id); return { curso: x.curso, id: x.id, nombre: p ? p.nombre : '¿?', alergenos: p ? alergenosPlato(p) : [], familia: p ? p.familia : '', estado: p ? p.estado : '' }; }),
+      filas: platosServicio(s).map(function (x) { var p = plato(x.id); return { curso: x.curso, id: x.id, nombre: p ? p.nombre : '¿?', alergenos: p ? alergenosPlato(p) : [], duda: !p || dudaAlPlato(p), familia: p ? p.familia : '', estado: p ? p.estado : '' }; }),
       especiales: (s.especiales || []).map(function (x) { return { comensal: x.comensal, platos: (x.platos || []).map(function (pid) { var p = plato(pid); return { id: pid, nombre: p ? p.nombre : '¿?', alergenos: p ? alergenosPlato(p) : [] }; }) }; })
     };
   }
@@ -2719,6 +2723,12 @@
     var noAp = [];
     if (!bloq) servs.forEach(function (s) { platosServicio(s).forEach(function (x) { var p = plato(x.id); if (!p || p.borrado || p.estado !== 'aprobado') noAp = noAp.concat([nombrePlato(x.id)]); }); });
     if (noAp.length) av = av.concat(['Platos no aprobados (no salen en el cartel): ' + noAp.join(', ') + '.']);
+    if (!bloq) {
+      var dudas = {}, sinMarca = [];
+      servs.forEach(function (s) { platosServicio(s).forEach(function (x) { var p = plato(x.id); if (!p || p.estado !== 'aprobado' || !dudaAlPlato(p)) return; if (!alergenosPlato(p).length && sinMarca.indexOf(p.nombre) < 0) sinMarca.push(p.nombre); (p.ingredientes || []).forEach(function (y) { var i = ingrediente(y.ing); if (i && ingSinConfirmar(i)) dudas[i.nombre] = 1; }); }); });
+      var ld = Object.keys(dudas);
+      if (ld.length) av = av.concat(['Alérgenos sin confirmar: ' + ld.join(', ') + '.' + (sinMarca.length ? ' En el cartel sale «Alérgenos: consultar» en: ' + sinMarca.join(', ') + '.' : '')]);
+    }
     var html = '<div class="no-imprimir barra-cartel">' +
       (av.length ? '<div class="avisos">' + av.map(function (t) { return '<div>⚠︎ ' + esc(t) + '</div>'; }).join('') + '</div>' : '') +
       '<div class="fila-btns" style="margin-top:0"><button class="btn" onclick="A.imprimir()">Imprimir / Guardar PDF</button>' +
@@ -2769,7 +2779,7 @@
         cuerpo += '<div class="k-plato"><span class="k-curso">' + c.corto + '</span>' + txt('plato:' + x.id, x.nombre, 'k-nombre', 'span') +
           '<span class="k-iconos">' + (x.alergenos.length ? x.alergenos.map(function (a) {
             return /^p:/.test(a) ? '<span class="k-propio">' + AL.icono(a) + '<small>' + esc(AL.info(a).nombre.toLowerCase()) + '</small></span>' : AL.icono(a);
-          }).join('') : '<span class="k-ok"><span class="sin-al">✓</span><small>Sin alérgenos</small></span>') + '</span></div>';
+          }).join('') : x.duda ? '<span class="k-duda"><small>Alérgenos: consultar</small></span>' : '<span class="k-ok"><span class="sin-al">✓</span><small>Sin alérgenos</small></span>') + '</span></div>';
       });
       cuerpo += '</div>';
     });
@@ -3108,6 +3118,134 @@
   // INGREDIENTES
   // =====================================================================
 
+  // ===== 0.9.2 · Agrupar los ingredientes por familias, por el principio de su nombre =====
+  // Solo lo que no tiene duda: [familia, cómo empieza el nombre, salvo si dice…]. Manda la primera que encaja.
+  var FAM_REGLAS = [
+    ['Vino tinto', /^vinos? tinto/], ['Vino blanco', /^vinos? blanco/], ['Vino rosado', /^vinos? rosado/],
+    ['Cerveza', /^cervezas?/], ['Cava', /^cavas?/], ['Champagne', /^(champagne|champan)/], ['Ginebra', /^ginebra/], ['Whisky', /^whisky/], ['Ron', /^ron/], ['Vodka', /^vodka/],
+    ['Licor', /^licor(es)?/], ['Vermut', /^vermuth?s?/], ['Pedro Ximénez', /^pedro ximenez/], ['Tónica', /^tonicas?/], ['Refresco', /^refrescos?/], ['Agua mineral', /^agua mineral/],
+    ['Bebida energética', /^bebida energetica/], ['Smoothie', /^smoothies?/], ['Sirope', /^siropes?/],
+    ['Zumo melocotón', /^zumo (de )?melocoton/], ['Zumo piña', /^zumo (de )?pina/], ['Zumo', /^zumos?/, /concentrado/],
+    ['Bombones', /^bombon(es)?/, /foie|pato|queso|morcilla|helad/], ['Turrón', /^turron(es)?/], ['Panettone', /^panettones?/], ['Mazapán', /^mazapan(es)?/],
+    ['Tarta helada', /^tarta helada/], ['Tarta', /^tartas?/], ['Tartaleta', /^tartaletas? (de )?(frambuesa|limon|manzana|chocolate|fruta)/], ['Coulant', /^coulants?/], ['Brownie', /^brownies?/],
+    ['Croissant', /^croissants?/], ['Napolitana', /^napolitanas?/], ['Galletas', /^galletas?/], ['Torrijas', /^torrijas?/], ['Helado', /^(helados?|bombon(es)? helados?)/], ['Sorbete', /^sorbetes?/],
+    ['Arroz con leche', /^arroz con leche/], ['Arroz', /^arroz( (bomba|brillante|basmati|largo|redondo|vaporizado|integral|sos|la fallera|[\d,]+ ?kg).*)?$/],
+    ['Pan rallado', /^pan rallado/], ['Pan de molde', /^pan (de molde|brioche de molde)/], ['Pan de hamburguesa', /^pan (de )?hamburguesas?/], ['Pan de barra', /^pan (de )?barra/],
+    ['Pizza', /^pizzas?/], ['Panini', /^pann?inis?/], ['Lasaña', /^lasanas?/], ['Canelones', /^canelon(es)?/], ['Ravioli', /^raviolis?/], ['Espaguetis', /^espaguetis?/, /5ª gama/], ['Macarrones', /^macarron(es)?/, /5ª gama/],
+    ['Paella', /^paellas?/], ['Croquetas', /^croquet(as?|on(es)?)/], ['Empanadillas', /^empanadillas?/], ['Empanada', /^empanadas?/], ['Hamburguesa', /^hamburguesas?/], ['Cachopo', /^cachopos?/],
+    ['Nuggets', /^nuggets?/], ['Albóndigas', /^albondigas?/], ['Gyozas', /^gyozas?/], ['Rollitos', /^rollitos?/], ['Salchichas', /^salchichas?/],
+    ['Ensaladilla', /^ensaladillas?/], ['Menestra', /^menestras?/],
+    ['Jamón york', /^jamon (york|cocido)/], ['Jamón', /^jamon/, /pato|pavo|croqueta/], ['Paleta', /^paletas? /, /york|cocida|cordero|cabrito|helad/], ['Chorizo', /^chorizos?/, / y |,/], ['Salchichón', /^salchichon(es)?/, / y |,/],
+    ['Morcilla', /^morcillas?/], ['Chistorra', /^chistorras?/], ['Cecina', /^cecinas?/], ['Lacón', /^lacon/], ['Bacon', /^bacon/], ['Pastrami', /^pastramis?/], ['Torreznos', /^torreznos?/],
+    ['Paté', /^pates?/], ['Foie', /^(foie|bloc de foie|micuit)/], ['Mousse de pato', /^mousse de pato/],
+    ['Queso', /^(quesos?|rulo de queso|mozzarella|burratas?|torta del casar|perlas de mozzarella)( |$)/, /crema de|relleno|rebozad|empanad/],
+    ['Leche sin lactosa', /^leche.* (sin|s\/) ?lactosa/], ['Leche semidesnatada', /^leche semi/], ['Leche desnatada', /^leche desnatada/], ['Leche entera', /^leche entera/],
+    ['Nata', /^natas?/], ['Mantequilla', /^mantequillas?/], ['Margarina', /^margarinas?/], ['Yogurt natural', /^yogur[t]? .*natural/], ['Yogurt fresa', /^yogur[t]? .*fresa/], ['Yogurt', /^yogur(t|es)?/], ['Natillas', /^natillas?/],
+    ['Aceite de girasol', /^aceite (de )?girasol/], ['Aceite de oliva', /^(aceite (de )?oliva|aove)/], ['Vinagre', /^vinagres?/], ['Mayonesa', /^mayonesas?/], ['Mermelada', /^mermeladas?/], ['Miel', /^miel/], ['Azúcar', /^azucar/], ['Harina', /^harinas?/, /maiz|arroz|garbanzo|sin gluten/], ['Sal', /^sal( (fina|gorda|monodosis|marina).*)?$/], ['Caldo', /^caldos?/],
+    ['Puré de fruta', /^pure de (fruta|maracuya|mango|frambuesa|fresa|coco|pina|limon)/],
+    ['Huevo', /^huevos?( (entero|cocido|fresco|campero|liquido|clase|l|m|xl)( .*)?)?$/],
+    ['Aceituna anchoa', /^aceitunas? .*anchoa/], ['Aceitunas', /^aceitunas?/], ['Guindillas', /^guindillas?/, /tempura/],
+    ['Tomate frito', /^tomate frito/], ['Tomate triturado', /^tomate triturado/], ['Tomate seco', /^tomates? secos?/], ['Tomate Cherry', /^tomates? cherry/], ['Tomate', /^tomates?( (raf|rama|pera|ensalada|extra|canario).*)?$/],
+    ['Cebolla caramelizada', /^cebollas? caramelizada/], ['Cebolla', /^cebollas?/, /frita|crujiente|rebozad|aros/], ['Ajo', /^ajos?( (seco|bolsa|malla|pelado|morado).*)?$/],
+    ['Pimiento', /^pimientos?/, /rellen/], ['Zanahoria', /^zanahorias?/], ['Calabacín', /^calabacin(es)?/, /rebozad/], ['Puerro', /^puerros?/], ['Lechuga romana', /^lechuga romana/], ['Lechuga', /^lechugas?/],
+    ['Judía plana', /^judias? (verdes? )?planas?/], ['Judía verde', /^judias? verdes?/], ['Guisantes', /^guisantes?/], ['Habas', /^habas?/], ['Espárragos', /^esparragos?/], ['Alcachofas', /^alcachofas?/], ['Champiñones', /^champinon(es)?/], ['Boletus', /^boletus/], ['Setas', /^setas?/], ['Espinacas', /^espinacas?/], ['Coliflor', /^coliflor/], ['Brócoli', /^brocoli/],
+    ['Patatas', /^patatas?( (roja|nueva|gallega|lavada|agria|monalisa|malla|saco).*)?$/],
+    ['Naranja', /^naranjas?/], ['Mandarina', /^mandarinas?/], ['Limón', /^limon(es)?( malla.*)?$/], ['Uva', /^uvas?/, /conserva/], ['Manzana', /^manzanas?/], ['Pera', /^peras?/], ['Plátanos', /^(platanos?|bananas?)/], ['Fresa', /^(fresas?|freson(es)?)/], ['Melón', /^melon(es)?/], ['Sandía', /^sandias?/],
+    ['Detergente', /^detergentes?/], ['Lavavajillas', /^lavavajillas?/], ['Desengrasante', /^desengrasantes?/], ['Limpiador', /^limpiador(es)?/], ['Lejía', /^lejias?/], ['Papel higiénico', /^papel higienico/],
+    ['Cochinillo', /^(medio )?cochinillos?/], ['Merluza', /^merluzas?/], ['Bacalao', /^bacala(o|da)s?/], ['Salmón', /^salmon(es)?/], ['Atún', /^atun(es)?/], ['Bonito', /^bonitos?/], ['Lubina', /^lubinas?/], ['Dorada', /^doradas?/], ['Rape', /^rapes?/], ['Palometa', /^palometas?/],
+    ['Boquerón', /^boqueron(es)?/], ['Anchoa', /^(anchoas?|filetes? de anchoas?)/], ['Sardina', /^sardin(as?|illas?)/], ['Langostino', /^langostinos?/], ['Gambón', /^gambon(es)?/], ['Gamba', /^gambas?/], ['Carabinero', /^carabineros?/], ['Cigala', /^cigalas?/], ['Bogavante', /^bogavantes?/], ['Buey de mar', /^buey de mar/], ['Nécora', /^necoras?/],
+    ['Almeja', /^almejas?/], ['Mejillón', /^mejillon(es)?/, /tigre/], ['Vieira', /^(vieiras?|carne de vieira)/], ['Zamburiña', /^zamburinas?/], ['Pulpo', /^(pulpos?|patas? de pulpo)/], ['Calamar', /^calamar(es)?/], ['Chipirón', /^chipiron(es)?/], ['Sepia', /^sepias?/], ['Puntilla', /^puntillas?/], ['Gulas', /^gulas?/], ['Mariscada', /^mariscadas?/],
+    ['Pollo', /^pollos?/], ['Pavo', /^pavos?/], ['Conejo', /^conejos?/], ['Perdiz', /^perdi(z|ces)/], ['Pato', /^magrets? de pato/], ['Cerdo', /^(secretos?|presas?|plumas?) (de cerdo|iberic)/]
+  ];
+  // Cortes y piezas: la familia es el animal («Filete de salmón» → Salmón). Solo si el animal va justo detrás del corte.
+  var FAM_CORTE = /^(medio |medallon(es)? de |mini )?(lomos?|filetes?|pechugas?|alas|alitas?|muslos?|contramuslos?|jamoncitos?|cuartos? traseros?|solomillos?|carrilladas?|carrilleras?|rabos?|colas?|rodajas?|porcion(es)?|tacos?|taquitos?|tiras?|anillas?|rejos?|rabas?|tubos?|vainas?|ventrescas?|varitas?|carpaccios?|entrecots?|chuletas?|chuletillas?|paletillas?|piernas?|costillas?|costillar|manitas?|orejas?|codillos?|magro|rotis?|churrascos?|picanha|osobuco|morcillo|callos?|mollejas?|tartar|steak tartar|dados|alto)( (altos?|centrales?|mini))? (de )?((filete|pechuga|contramuslo|muslo|solomillo|chuleton|lomo|centro|alto) de )?(pollo|pavo|pato|cerdo|vacuno|vaca|ternera|novillo|toro|anojo|wagyu|angus|cordero|cabrito|bacalao|merluza|salmon|atun|bonito|rape|calamar|poton|pota|bogavante|gambon|langostino|langosta)( |$)/;
+  var FAM_ANIMAL = { vacuno: 'Ternera y vacuno', vaca: 'Ternera y vacuno', ternera: 'Ternera y vacuno', novillo: 'Ternera y vacuno', toro: 'Ternera y vacuno', anojo: 'Ternera y vacuno', wagyu: 'Ternera y vacuno', angus: 'Ternera y vacuno',
+    pollo: 'Pollo', pavo: 'Pavo', pato: 'Pato', cerdo: 'Cerdo', cordero: 'Cordero', cabrito: 'Cabrito', bacalao: 'Bacalao', merluza: 'Merluza', salmon: 'Salmón', atun: 'Atún', bonito: 'Bonito', rape: 'Rape', calamar: 'Calamar', poton: 'Potón y pota', pota: 'Potón y pota', bogavante: 'Bogavante', gambon: 'Gambón', langostino: 'Langostino', langosta: 'Langosta' };
+  // Nombres de familia mal escritos (se proponen marcados) y casi repetidos (se proponen sin marcar: lo decide la persona).
+  var FAM_ERRATAS = { 'Natlillas': 'Natillas', 'Salchichon': 'Salchichón', 'Rabanos': 'Rábanos', 'Jamon york': 'Jamón york', 'Zumo melocoton': 'Zumo melocotón', 'Fanta limon': 'Fanta limón' };
+  var FAM_JUNTAR = [['Merluza congelada', 'Merluza'], ['Patatas congeladas', 'Patatas'], ['Natillas chocolate', 'Natillas'], ['Coca Cola lata', 'Refresco'], ['Fanta Zero', 'Refresco'], ['Fanta limon', 'Refresco'], ['Vino crianza', 'Vino tinto'], ['Zumo melocoton', 'Zumo'], ['Zumo piña', 'Zumo']];
+  /** Familia sin duda de un ingrediente, por su nombre; '' si no está claro. */
+  function familiaSegura(i) {
+    var t = norm(i && i.nombre);
+    if (!t || / \+ |^(lotes?|surtidos?|tablas?|bandejas?|packs?|mezclas?|preparados?|selecciones?|seleccion) /.test(t)) return '';
+    for (var k = 0; k < FAM_REGLAS.length; k++) {
+      var x = FAM_REGLAS[k], m = x[1].exec(t);
+      if (m && !/[a-z0-9]/.test(t.charAt(m[0].length) && !/[ \/]$/.test(m[0]) ? t.charAt(m[0].length) : '') && !(x[2] && x[2].test(t))) return x[0];
+    }
+    var c = FAM_CORTE.exec(t);
+    return c ? FAM_ANIMAL[c[c.length - 2]] : '';
+  }
+  /** Al importar: familia propuesta para los nuevos que vienen sin ella. */
+  function etqFam(d) { var f = d.familia ? '' : familiaSegura(d); return f ? ' · <span class="sub">familia propuesta: ' + esc(f) + '</span>' : ''; }
+  function chkFam(l) { return l.some(etqFam) ? '<label class="check"><input type="checkbox" id="impFam" checked> Poner la familia propuesta a los nuevos que vienen sin ella</label>' : ''; }
+  function ponFam(l) { if ($('#impFam') && $('#impFam').checked) l.forEach(function (d) { if (!d.familia) d.familia = familiaSegura(d); }); }
+  function fgEst() { return estado.fg || (estado.fg = { off: {}, nom: {}, ren: {}, ab: {} }); }
+  /** Propuesta: familias con 2 productos o más (o que ya existen) y cambios de nombre de las que ya hay. */
+  function propuestaFam() {
+    var g = {}, hay = {}, sin = 0;
+    Datos.lista('ingredientes').forEach(function (i) {
+      var f = String(i.familia || '').trim(); if (f) { (hay[f] = hay[f] || []).push(i); return; }
+      sin++; f = familiaSegura(i); if (f) (g[f] = g[f] || []).push(i);
+    });
+    var gr = Object.keys(g).filter(function (f) { return g[f].length > 1 || hay[f] || Object.keys(hay).some(function (h) { return FAM_ERRATAS[h] === f; }); }).sort(function (a, b) { return a.localeCompare(b, 'es'); })
+      .map(function (f) { return { f: f, l: g[f].sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); }), hay: (hay[f] || []).length }; });
+    var ren = Object.keys(FAM_ERRATAS).filter(function (f) { return hay[f]; }).map(function (f) { return { k: 'e:' + f, de: f, a: FAM_ERRATAS[f], n: hay[f].length, si: true }; })
+      .concat(FAM_JUNTAR.filter(function (x) { return hay[x[0]]; }).map(function (x) { return { k: 'j:' + x[0], de: x[0], a: x[1], n: hay[x[0]].length, si: false }; }));
+    return { gr: gr, ren: ren, sin: sin, hay: hay };
+  }
+  function fgMarcado(x) { var v = fgEst().ren[x.k]; return v === undefined ? x.si : v; }
+  function fgCuenta(p) {
+    var e = fgEst(), n = 0; p.gr.forEach(function (g) { g.l.forEach(function (i) { if (!e.off[i.id]) n++; }); });
+    return { n: n, r: p.ren.filter(fgMarcado).length };
+  }
+  function vFamIng() {
+    if (!puedoProveedores()) { ir('/ingredientes'); return; }
+    titulo('Agrupar por familias', '/ingredientes');
+    var p = propuestaFam(), e = fgEst(), tot = p.gr.reduce(function (n, g) { return n + g.l.length; }, 0);
+    if (!p.gr.length && !p.ren.length) { pintar('<div class="vacio">No hay nada nuevo que agrupar. ' + (p.sin ? plural(p.sin, 'ingrediente sigue', 'ingredientes siguen') + ' sin familia: se pone en su ficha o en «Tabla».' : 'Todos tienen familia.') + '</div>'); return; }
+    var h = '<div class="guardar-fijo al-barra"><button class="btn" id="fgG" onclick="A.fgGuardar()">Guardar</button><span class="sub peq" id="fgT"></span></div>' +
+      '<p class="sub peq">' + plural(p.sin, 'ingrediente', 'ingredientes') + ' sin familia. Por el nombre, ' + tot + ' tienen una clara. Desmarca lo que no encaje. No cambia los que ya tienen familia, y nada se guarda hasta pulsar «Guardar».</p>';
+    if (p.ren.length) h += '<h3>Familias que ya tenéis</h3><div class="tarjeta fina">' + p.ren.map(function (x) {
+      return '<label class="check"><input type="checkbox" data-ren="' + esc(x.k) + '"' + (fgMarcado(x) ? ' checked' : '') + '> <span>' + (x.si ? 'Corregir' : 'Juntar') + ' «' + esc(x.de) + '» → «' + esc(x.a) + '» <span class="sub">(' + x.n + ')</span></span></label>';
+    }).join('') + '</div>';
+    if (p.gr.length) h += '<h3>' + plural(p.gr.length, 'familia', 'familias') + '</h3><div class="btns-arriba"><button class="btn borde" onclick="A.fgTodas(true)">Marcar todas</button><button class="btn borde" onclick="A.fgTodas(false)">Desmarcar todas</button></div>' + p.gr.map(function (g) {
+      var on = g.l.filter(function (i) { return !e.off[i.id]; }).length;
+      return '<details class="tarjeta fina fg" data-f="' + esc(g.f) + '"' + (e.ab[g.f] ? ' open' : '') + '><summary><input type="checkbox" data-fam aria-label="Toda la familia"' + (on ? ' checked' : '') + '><b>' + esc(e.nom[g.f] || g.f) + '</b><span class="sub" data-n>' + on + ' de ' + g.l.length + (g.hay ? ' · ya hay ' + g.hay : '') + '</span></summary>' +
+        '<div class="fg-cuerpo"><label class="campo"><span>Nombre de la familia</span><input class="entrada" data-nom value="' + esc(e.nom[g.f] || g.f) + '" maxlength="40"></label>' + g.l.map(function (i) {
+          return '<label class="it"><input type="checkbox" data-i="' + esc(i.id) + '"' + (e.off[i.id] ? '' : ' checked') + '><span>' + esc(i.nombre) + '<br><span class="sub peq">' + esc([i.categoria, i.marca].filter(Boolean).join(' · ')) + '</span></span></label>';
+        }).join('') + '</div></details>';
+    }).join('');
+    pintar(h);
+    function bar() { var c = fgCuenta(p); $('#fgG').disabled = !c.n && !c.r; $('#fgG').textContent = c.n ? 'Guardar (' + c.n + ')' : 'Guardar'; $('#fgT').textContent = c.r ? plural(c.r, 'familia cambia de nombre', 'familias cambian de nombre') : ''; }
+    bar();
+    $$('[data-ren]').forEach(function (x) { x.onchange = function () { e.ren[x.dataset.ren] = x.checked; bar(); }; });
+    $$('details.fg').forEach(function (d) {
+      var f = d.dataset.f, g = p.gr.filter(function (x) { return x.f === f; })[0], cab = d.querySelector('[data-fam]'), it = [].slice.call(d.querySelectorAll('[data-i]'));
+      function cuenta() { var on = it.filter(function (x) { return x.checked; }).length; cab.checked = on > 0; cab.indeterminate = on > 0 && on < it.length; d.querySelector('[data-n]').textContent = on + ' de ' + it.length + (g.hay ? ' · ya hay ' + g.hay : ''); bar(); }
+      cuenta();
+      d.ontoggle = function () { e.ab[f] = d.open; };
+      cab.onclick = function (ev) { ev.stopPropagation(); };
+      cab.onchange = function () { it.forEach(function (x) { x.checked = cab.checked; if (cab.checked) delete e.off[x.dataset.i]; else e.off[x.dataset.i] = 1; }); cuenta(); };
+      it.forEach(function (x) { x.onchange = function () { if (x.checked) delete e.off[x.dataset.i]; else e.off[x.dataset.i] = 1; cuenta(); }; });
+      d.querySelector('[data-nom]').oninput = function () { var v = this.value.trim(); if (v && v !== f) e.nom[f] = v; else delete e.nom[f]; d.querySelector('summary b').textContent = v || f; };
+    });
+  }
+  var accionesFamIng = {
+    fgTodas: function (si) { var e = fgEst(); e.off = {}; if (!si) propuestaFam().gr.forEach(function (g) { g.l.forEach(function (i) { e.off[i.id] = 1; }); }); renderQuieto(); },
+    fgGuardar: function () {
+      if (!puedoProveedores()) return;
+      var p = propuestaFam(), c = fgCuenta(p), e = fgEst(); if (!c.n && !c.r) return;
+      confirmar((c.n ? 'Se pone familia a ' + plural(c.n, 'ingrediente', 'ingredientes') + '. ' : '') + (c.r ? plural(c.r, 'familia cambia', 'familias cambian') + ' de nombre. ' : '') + 'Lo demás de cada ingrediente no cambia.', 'Guardar', function () {
+        var n = 0, pon = function (id, f, era) { var i = Datos.uno('ingredientes', id); if (!i || String(i.familia || '').trim() !== era) return; i.familia = f; Datos.poner('ingredientes', i); n++; };
+        var sube = {}; p.ren.filter(fgMarcado).forEach(function (x) { sube[x.de] = x.a; });   // si se juntan, manda «juntar» sobre la errata
+        p.gr.forEach(function (g) { var f = e.nom[g.f] || g.f; g.l.forEach(function (i) { if (!e.off[i.id]) pon(i.id, f, ''); }); });
+        Object.keys(sube).forEach(function (de) { p.hay[de].forEach(function (i) { pon(i.id, e.nom[sube[de]] || sube[de], de); }); });
+        var o = e.off; estado.fg = null; fgEst().off = o;   // lo desmarcado sigue desmarcado
+        recomendarCopia(); ir('/ingredientes'); toast(plural(n, 'ingrediente con su familia', 'ingredientes con su familia'));
+      });
+    }
+  };
+
   // ===== 0.9.1 · Alérgenos en tabla: ver, marcar y proponer en bloque =====
   // Lo que suelen llevar los productos elaborados, por su nombre. Solo para proponer en bloque: siempre queda «por confirmar».
   var AL_TIPICO = [
@@ -3305,7 +3443,7 @@
   }
   function vIngredientes() {
     titulo('Ingredientes', '/compras');
-    var html = '<div class="btns-arriba"><button class="btn" onclick="A.ir(\'/ingrediente/nuevo\')">+ Nuevo ingrediente</button>' + (puedoProveedores() ? '<button class="btn borde" onclick="A.ir(\'/ingredientes-tabla\')">Tabla</button>' : '') + (esAdmin() ? '<button class="btn borde" onclick="A.exportarCatalogo()">Exportar Excel</button><button class="btn borde" onclick="A.importarIng()">Importar Excel</button><a class="btn borde" href="modelo-ingredientes.xlsx" download="Ingredientes_alta_rapida.xlsx">Modelo de alta rápida</a>' : '') + '</div>' +
+    var html = '<div class="btns-arriba"><button class="btn" onclick="A.ir(\'/ingrediente/nuevo\')">+ Nuevo ingrediente</button>' + (puedoProveedores() ? '<button class="btn borde" onclick="A.ir(\'/ingredientes-tabla\')">Tabla</button><button class="btn borde" onclick="A.ir(\'/ingredientes-familias\')">Agrupar por familias</button>' : '') + (esAdmin() ? '<button class="btn borde" onclick="A.exportarCatalogo()">Exportar Excel</button><button class="btn borde" onclick="A.importarIng()">Importar Excel</button><a class="btn borde" href="modelo-ingredientes.xlsx" download="Ingredientes_alta_rapida.xlsx">Modelo de alta rápida</a>' : '') + '</div>' +
       '<input class="entrada" id="buscaIng" placeholder="Buscar ingrediente…" style="margin-bottom:10px"><div id="listaIng"></div>';
     pintar(html);
     function lista(q) {
@@ -3686,7 +3824,7 @@
       (res.iguales ? '<span class="etiqueta">' + plural(res.iguales, 'sin cambios', 'sin cambios') + '</span>' : '') +
       (res.errores.length ? '<span class="etiqueta peligro">' + plural(res.errores.length, 'fila con error', 'filas con error') + '</span>' : '') + '</div>';
     if (res.errores.length) h += '<h3>No se importan</h3><div class="imp-lista">' + res.errores.map(function (x) { return '<div><b>Fila ' + x.fila + ' · ' + esc(x.nombre) + ':</b> ' + esc(x.txt) + '</div>'; }).join('') + '</div>';
-    if (res.nuevos.length) h += '<h3>Nuevos</h3><div class="imp-lista">' + res.nuevos.map(function (d) { var al = alergenosPorNombre(d.nombre); return '<div><b>' + esc(d.nombre) + '</b> · ' + esc((d.categoria || 'Despensa') + ' · ' + (d.unidad || 'g')) + (al.length ? ' · <span class="sub">propuestos: ' + esc(nombresAl(al)) + '</span>' : '') + '</div>'; }).join('') + '</div>';
+    if (res.nuevos.length) h += '<h3>Nuevos</h3><div class="imp-lista">' + res.nuevos.map(function (d) { var al = alergenosPorNombre(d.nombre); return '<div><b>' + esc(d.nombre) + '</b> · ' + esc((d.categoria || 'Despensa') + ' · ' + (d.unidad || 'g')) + (al.length ? ' · <span class="sub">propuestos: ' + esc(nombresAl(al)) + '</span>' : '') + etqFam(d) + '</div>'; }).join('') + '</div>' + chkFam(res.nuevos);
     if (res.cambian.length) h += '<h3>Se actualizan</h3><div class="imp-lista">' + res.cambian.map(function (x) { return '<div><b>' + esc(x.ing.nombre) + ':</b> ' + esc(x.campos.map(function (k) { return NOM_CAMPO_ING[k] || k; }).join(', ')) + (x.avisos.length ? ' <span class="sub">(' + esc(x.avisos.join('; ')) + ')</span>' : '') + '</div>'; }).join('') + '</div>';
     if (res.notas.length) h += '<h3>Sin cambios</h3><div class="imp-lista">' + res.notas.map(function (t) { return '<div>' + esc(t) + '</div>'; }).join('') + '</div>';
     var n = res.nuevos.length + res.cambian.length;
@@ -3694,7 +3832,7 @@
     modal('Importar ingredientes', h);
     if (!n) return;
     $('#impOk').onclick = function () {
-      var hoy = hoyT(), cats = categorias();
+      var hoy = hoyT(), cats = categorias(); ponFam(res.nuevos);
       res.nuevos.forEach(function (d) {
         var al = alergenosPorNombre(d.nombre);
         var i = { nombre: d.nombre, unidad: d.unidad || 'g', categoria: d.categoria || (cats.indexOf('Despensa') >= 0 ? 'Despensa' : cats[0]), alergenos: ordenAl(al),
@@ -3704,6 +3842,7 @@
         if (window.CONFIG.TRAZAS) i.trazas = [];
         if (d.proveedor) i.proveedor = d.proveedor; else if (d.proveedorTxt) i.proveedorTxt = d.proveedorTxt;
         if (d.notas) i.notas = d.notas;
+        if (d.familia) i.familia = d.familia;
         if (d.hojaNec) { i.hojaNec = d.hojaNec; i.ordenNec = d.ordenNec; }
         Datos.poner('ingredientes', i);
       });
@@ -3919,7 +4058,8 @@
     var lst = function (t, a) { return a.length ? '<h3>' + t + '</h3><div class="imp-lista">' + a.join('') + '</div>' : ''; };
     h += lst('No se importan', res.errores.map(function (x) { return '<div><b>' + esc(x.hoja) + ', fila ' + x.fila + ' · ' + esc(x.nombre) + ':</b> ' + esc(x.txt) + '</div>'; }));
     h += lst('Proveedores', res.provNuevos.map(function (d) { return '<div><b>' + esc(d.nombre) + '</b> · nuevo</div>'; }).concat(res.provCambian.map(function (x) { return '<div><b>' + esc(x.p.nombre) + ':</b> ' + esc(x.campos.join(', ')) + '</div>'; })));
-    h += lst('Ingredientes nuevos', res.ingNuevos.map(function (d) { return '<div><b>' + esc(d.nombre) + '</b> · ' + esc((d.categoria || 'Despensa') + ' · ' + d.unidad) + (d.alergenos && d.alergenos.length ? ' ' + iconosDe(d.alergenos, 'p') : '') + (d._rev ? ' · alérgenos confirmados' : '') + '</div>'; }));
+    h += lst('Ingredientes nuevos', res.ingNuevos.map(function (d) { return '<div><b>' + esc(d.nombre) + '</b> · ' + esc((d.categoria || 'Despensa') + ' · ' + d.unidad) + (d.alergenos && d.alergenos.length ? ' ' + iconosDe(d.alergenos, 'p') : '') + (d._rev ? ' · alérgenos confirmados' : '') + etqFam(d) + '</div>'; }));
+    h += chkFam(res.ingNuevos);
     h += lst('Ingredientes que cambian', res.ingCambian.map(function (x) { return '<div><b>' + esc(x.i.nombre) + ':</b> ' + esc(x.campos.map(function (k) { return NOMC[k] || k; }).join(', ')) + (x.alCambia ? (x.rev ? ' <span class="etiqueta ok">confirmados</span>' : ' <span class="etiqueta pendiente">quedan sin confirmar</span>') : '') + (x.avisos.length ? ' <span class="sub">(' + esc(x.avisos.join('; ')) + ')</span>' : '') + '</div>'; }));
     h += lst('Formatos de compra', Object.keys(res.fmPor).map(function (k) { var x = res.fmPor[k], hb = x.lista.filter(function (f) { return f.habitual; })[0] || {}; return '<div><b>' + esc(x.ing.nombre) + ':</b> ' + plural(x.n, 'formato', 'formatos') + (x.antes && x.antes !== x.n ? ' (antes ' + x.antes + ')' : '') + ' · habitual: ' + esc(nombreProv(hb.proveedor) || (String(hb.proveedor || '').indexOf('__nuevo:') === 0 ? 'proveedor nuevo' : 'sin proveedor')) + (hb.presentacion ? ', ' + esc(hb.presentacion) : '') + (hb.precio ? ', ' + euros(hb.precio) : '') + (x.marcaNueva ? ' <span class="etiqueta pendiente">marca nueva: alérgenos sin confirmar</span>' : '') + '</div>'; }));
     if (res.avisos.length) h += lst('Avisos', res.avisos.map(function (t) { return '<div>' + esc(t) + '</div>'; }));
@@ -3927,7 +4067,7 @@
     if (!n) h += '<p class="sub">No hay nada que cambiar.</p>';
     modal('Importar catálogo', h);
     if (!n) return;
-    $('#impOk').onclick = function () { aplicarCatalogo(res); };
+    $('#impOk').onclick = function () { ponFam(res.ingNuevos); aplicarCatalogo(res); };
   }
   function aplicarCatalogo(res) {
     var hoy = hoyT(), firma = hoy + ' por ' + res.yo + ' (Excel)', cats = categorias(), idProv = {};
@@ -6669,6 +6809,7 @@
   };
   Object.keys(accionesTurnos).forEach(function (k) { window.A[k] = accionesTurnos[k]; });
   Object.keys(accionesAlTabla).forEach(function (k) { window.A[k] = accionesAlTabla[k]; });
+  Object.keys(accionesFamIng).forEach(function (k) { window.A[k] = accionesFamIng[k]; });
   Object.keys(accionesUnion).forEach(function (k) { window.A[k] = accionesUnion[k]; });
   Object.keys(accionesFamilias).forEach(function (k) { window.A[k] = accionesFamilias[k]; });
   Object.keys(accionesCategorias).forEach(function (k) { window.A[k] = accionesCategorias[k]; });
