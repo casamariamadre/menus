@@ -1746,6 +1746,8 @@
     var f = function (x) { return x.usos.length ? x.usos[0].s.fecha : '9'; };
     return Object.keys(m).map(function (k) { return m[k]; }).filter(Boolean).sort(function (a, b) { return f(a) < f(b) ? -1 : f(a) > f(b) ? 1 : a.i.nombre.localeCompare(b.i.nombre, 'es'); });
   }
+  /** 0.9.7: por comprobar de verdad = sin confirmar y en algún plato. El resto del catálogo no lleva avisos. */
+  function porComprobar(i) { return !!usadosEnPlatos()[i.id] && ingSinConfirmar(i); }
   function catalogoSinVer() { return Datos.lista('ingredientes').filter(function (i) { return i.revisar && !noAlimento(i); }); }
   /** Nombres parecidos (para no crear dos veces lo mismo). */
   function ingParecidos(nombre, excepto) {
@@ -3365,7 +3367,7 @@
   }
   function filaAl(i) {
     var e = alEd()[i.id], al = e ? e.al : i.alergenos || [], tr = e ? e.tr : i.trazas || [], a0 = i.alergenos || [], t0 = i.trazas || [];
-    var est = e && e.conf ? '<span class="r ok">etiqueta ✓</span>' : e && e.prop ? '<span class="r pend">propuesto</span>' : i.revisar ? '<span class="r pend">por confirmar</span>' : i.revEtiqueta ? '<span class="r ok">confirmado</span>' : '';
+    var est = e && e.conf ? '<span class="r ok">etiqueta ✓</span>' : e && e.prop ? '<span class="r pend">propuesto</span>' : i.revEtiqueta ? '<span class="r ok">confirmado</span>' : '';
     return '<td class="nom"><a href="#/ingrediente/' + esc(i.id) + '">' + esc(i.nombre) + '</a><span class="sub peq">' + esc(i.marca || '') + (usadosEnPlatos()[i.id] ? ' · en platos' : '') + '</span> <span class="nodo-res">' + est + '</span></td>' +
       todosAlergenos().map(function (a) {
         var c = al.indexOf(a) >= 0, t = !c && tr.indexOf(a) >= 0, camb = c !== (a0.indexOf(a) >= 0) || t !== (a0.indexOf(a) < 0 && t0.indexOf(a) >= 0);
@@ -3559,15 +3561,15 @@
         var g = todos.filter(function (i) { return (i.categoria || 'Otros') === cat && (!q || norm(i.nombre).indexOf(q) >= 0 || norm(i.familia || '').indexOf(q) >= 0); })
           .sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
         if (!g.length) return;
-        var a1 = !!q || ab.n1 === cat, rev = g.filter(function (i) { return i.revisar; }).length;
+        var a1 = !!q || ab.n1 === cat, rev = g.filter(porComprobar).length;
         h += '<button class="nodo n1' + (a1 ? ' abierto' : '') + '" aria-expanded="' + a1 + '" onclick="A.arbolIng(\'' + jsq(cat) + '\')"><span class="flecha" aria-hidden="true">›</span>' +
-          '<span class="nodo-tit"><b>' + esc(cat) + '</b></span><span class="nodo-res"><span class="r ok">' + g.length + '</span>' + (rev ? '<span class="r pend">' + rev + ' sin confirmar</span>' : '') + '</span></button>';
+          '<span class="nodo-tit"><b>' + esc(cat) + '</b></span><span class="nodo-res"><span class="r ok">' + g.length + '</span>' + (rev ? '<span class="r pend">' + rev + ' por comprobar</span>' : '') + '</span></button>';
         if (!a1) return;
         // 0.6.5: Categoría › Familia › Ingrediente (los que no tienen familia van sueltos)
         var hojaIng = function (i, niv) {
           var nf = formatosDe(i).filter(function (f) { return f.activo !== false; }).length;
           return '<button class="nodo ' + niv + ' hoja-plato" onclick="A.ir(\'/ingrediente/' + jsq(i.id) + '\')"><span class="nodo-tit"><b>' + esc(i.nombre) + '</b><span class="sub peq">' + i.unidad + (i.presentacion ? ' · ' + esc(i.presentacion) : '') + (i.precio ? ' · ' + euros(i.precio) : '') + (nf > 1 ? ' · ' + nf + ' formatos' : '') + (i.proveedor ? ' · ' + esc(nombreProv(i.proveedor)) : '') + '</span>' +
-            (i.revisar || i.congelado ? '<span class="tags">' + (i.revisar ? '<span class="etiqueta pendiente">alérgenos sin confirmar</span>' : '') + (i.congelado ? '<span class="etiqueta borrador">congelado</span>' : '') + '</span>' : '') + '</span>' +
+            (porComprobar(i) || i.congelado ? '<span class="tags">' + (porComprobar(i) ? '<span class="etiqueta pendiente">mirar etiqueta</span>' : '') + (i.congelado ? '<span class="etiqueta borrador">congelado</span>' : '') + '</span>' : '') + '</span>' +
             (i.alergenos.length ? iconosDe(i.alergenos, 'p') : '') + '</button>';
         };
         var porFam = {}, sueltos = [];
@@ -3576,8 +3578,8 @@
           .sort(function (a, b) { return (a.f || a.i.nombre).localeCompare(b.f || b.i.nombre, 'es'); });
         h += '<div class="rama">' + items.map(function (x) {
           if (x.i) return hojaIng(x.i, 'n2');
-          var kf = cat + '|' + x.f, a2 = !!q || ab.n2 === kf, rv = x.l.filter(function (i) { return i.revisar; }).length;
-          return '<button class="nodo n2' + (a2 ? ' abierto' : '') + '" aria-expanded="' + a2 + '" onclick="A.arbolIngFam(\'' + jsq(kf) + '\')"><span class="flecha" aria-hidden="true">›</span><span class="nodo-tit"><b>' + esc(x.f) + '</b></span><span class="nodo-res"><span class="r ok">' + x.l.length + '</span>' + (rv ? '<span class="r pend">' + rv + ' sin confirmar</span>' : '') + '</span></button>' +
+          var kf = cat + '|' + x.f, a2 = !!q || ab.n2 === kf, rv = x.l.filter(porComprobar).length;
+          return '<button class="nodo n2' + (a2 ? ' abierto' : '') + '" aria-expanded="' + a2 + '" onclick="A.arbolIngFam(\'' + jsq(kf) + '\')"><span class="flecha" aria-hidden="true">›</span><span class="nodo-tit"><b>' + esc(x.f) + '</b></span><span class="nodo-res"><span class="r ok">' + x.l.length + '</span>' + (rv ? '<span class="r pend">' + rv + ' por comprobar</span>' : '') + '</span></button>' +
             (a2 ? '<div class="rama">' + x.l.map(function (i) { return hojaIng(i, 'n3'); }).join('') + '</div>' : '');
         }).join('') + '</div>';
       });
@@ -3798,7 +3800,12 @@
     var fm = A._ing.fm, fh = fm.filter(function (f) { return f.habitual; })[0] || fm[0], editaF = puedoProveedores();
     var usos = i ? usosIngrediente(i.id) : 0;
     var html = guardarFijo('A.guardarIng()', 'iErr');
-    if (i && i.revisar) html += '<div class="avisos">⚠︎ Alérgenos <b>sin confirmar</b>: ' + (puedoConfirmarAl() ? 'compruébalos en la etiqueta (o pide la ficha técnica al proveedor) y pulsa «Etiqueta revisada».<br><button class="btn mini ok" style="margin-top:6px" onclick="A.etiquetaRevisada(\'' + jsq(i.id) + '\')">Etiqueta revisada</button>' : 'los confirma la supervisora o administración con la etiqueta delante.') + '</div>';
+    // 0.9.7: aviso solo si está en algún plato; si no, una línea gris
+    if (i && porComprobar(i)) {
+      var uso = alProximos().filter(function (x) { return x.i.id === i.id; })[0] || { usos: [], platos: [] }, u0 = uso.usos[0];
+      html += '<div class="avisos">⚠︎ <b>Mira la etiqueta:</b> ' + (u0 ? 'se sirve el ' + esc(fechaCorta(u0.s.fecha)) + ' (' + turnoN(u0.s.turno).toLowerCase() + ', ' + esc(u0.p.nombre) + ').' : 'está en ' + esc(uso.platos.join(', ')) + '.') +
+        (puedoConfirmarAl() ? ' Cuando la hayas comprobado:<br><button class="btn mini ok" style="margin-top:6px;width:auto" onclick="A.etiquetaRevisada(\'' + jsq(i.id) + '\')">Etiqueta revisada</button>' : ' La confirma la supervisora o administración.') + '</div>';
+    } else if (i && i.revisar && !noAlimento(i)) html += '<p class="sub peq">Alérgenos sin verificar. Mira la etiqueta cuando lo uses.' + (puedoConfirmarAl() ? ' <button class="enlace" style="padding:2px 0" onclick="A.etiquetaRevisada(\'' + jsq(i.id) + '\')">Etiqueta revisada</button>' : '') + '</p>';
     else if (i && i.revEtiqueta) html += '<p class="sub peq al-ok">✓ Alérgenos confirmados: etiqueta revisada el ' + esc(i.revEtiqueta) + '.</p>';
     else if (i && esNatural(i)) html += '<p class="sub peq al-ok">✓ Producto natural: alérgenos directos por el nombre.</p>';
     html += '<div class="tarjeta"><label class="campo"><span>Nombre</span><input class="entrada" id="iNom" value="' + esc(b.nombre) + '" placeholder="Merluza empanada congelada"></label>' +
@@ -5057,9 +5064,9 @@
     // 0.9.4: todo en grupos plegados, de uno en uno; la cabecera dice qué hay dentro y si falta algo
     var adm = HOJA && esAdmin(), prov = puedoProveedores();
     var solo = esAdmin() ? '' : '<p class="sub peq" style="margin:6px 0">Solo administración cambia los ajustes.</p>';
-    var lAl = prov ? alProximos() : [], nAl = lAl.filter(function (x) { return x.usos.length; }).length, cAl = prov ? catalogoSinVer().length : 0;
+    var lAl = prov ? alProximos() : [], nAl = lAl.filter(function (x) { return x.usos.length; }).length;
     html += grupo('al', 'Alérgenos', 'Por confirmar, en tabla y pedir a proveedores', nAl ? nAl + ' por confirmar' : '', !prov ? '' :
-      fila('/alergenos', 'Alérgenos por confirmar', (nAl ? nAl + ' en los próximos menús' : 'Nada en los próximos menús') + (cAl ? ' · ' + num(cAl) + ' sin verificar en el catálogo' : '')) +
+      fila('/alergenos', 'Alérgenos por confirmar', nAl ? nAl + ' en los próximos menús' : 'Nada en los próximos menús') +
       fila('/alergenos-tabla', 'Alérgenos en tabla', 'Todos los ingredientes a la vez: filtrar, marcar en fila y proponer en bloque') +
       fila('/alergenos-proveedores', 'Pedir alérgenos a proveedores', 'Mensaje o Excel para que cada uno los rellene'));
     html += grupo('cat', 'Catálogo', prov ? 'Ingredientes, familias, menús y proveedores' : 'Ingredientes y menús guardados', '',
