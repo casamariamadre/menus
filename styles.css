@@ -851,3 +851,12 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
 .mira-etq { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: #FBE3B5; color: #6B4300; font-size: 14px; }
 .ing-guardar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ing-guardar .error-txt { flex-basis: 100%; }
+
+/* 0.9.4 · «Más» en grupos plegados */
+.mas-g summary { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; list-style: none; }
+.mas-g summary::-webkit-details-marker { display: none; }
+.mas-g summary::before { content: '▸'; width: 14px; flex: none; color: var(--pri); }
+.mas-g[open] summary::before { content: '▾'; }
+.mas-g summary .izq { flex: 1; min-width: 0; }
+.mas-g summary .etiqueta { flex: none; }
+.mas-g[open] summary { border-bottom: 1px solid var(--linea); margin-bottom: 4px; padding-bottom: 6px; }

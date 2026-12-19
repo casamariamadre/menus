@@ -1017,6 +1017,7 @@
       if ((r === 'evento' || r === 'servicio') && a) { var eR = r === 'evento' ? a : (servicio(a) || {}).evento; if (eR) { location.replace('#/hoja/' + encodeURIComponent(eR)); return; } }
       location.replace('#/turnos'); return;
     }
+    if (!a && ['panel', 'eventos', 'turnos', 'platos', 'compras'].indexOf(r) >= 0) estado.masAb = '';   // 0.9.4: «Más» se abre siempre plegado
     anotarNav();
     var rutaAnt = estado.rutaAct; estado.rutaAct = r; estado.rutaAnt = rutaAnt;
     if (r !== 'gestor-demo') borradorGestor = null;
@@ -4941,61 +4942,71 @@
           fila('/sugerencias', 'Sugerencia o fallo', 'Anota lo que falla o falta') + '</div>';
         pintar(html); return;
       }
-      if (esAdmin()) {
-        html += '<h3>Administración</h3><div class="tarjeta fina">' +
-          fila('/personas', 'Personas', 'Altas, papeles y claves') +
-          fila('/guia', 'Guía para las cocineras', 'La que ven ellas en Más (para revisarla)') +
-          filaAcc('A.subirCatalogo()', 'Subir catálogo desde una copia JSON', 'Ingredientes, platos y menús de una copia de seguridad') +
-          filaAcc('A.exportarCatalogo()', 'Exportar catálogo (Excel)', 'Ingredientes, formatos de compra, alérgenos y proveedores, con lo que falta en cada uno') +
-          filaAcc('A.importarIng()', 'Importar ingredientes (Excel)', 'El catálogo exportado (con los cambios) o el modelo de alta rápida: enseña lo que cambia antes de guardar') +
-          fila('/categorias', 'Categorías de ingredientes', categorias().length + ' categorías · añadir, renombrar, ordenar y unificar con las secciones antiguas') +
-          fila('/plazos', 'Plazos de cada evento', 'Turnos ' + diasPlazo('turnos') + ' · Menú ' + diasPlazo('menu') + ' · Pedidos ' + diasPlazo('pedidos') + ' · Cierre ' + diasPlazo('cierre') + ' días antes') +
-          fila('/necesidades-hoja', 'Imprimir hoja de necesidades', 'Para entregar en mano a las hermanas (A4, dos caras)') +
-          fila('/desayuno', 'Desayuno estándar', desayunoTexto()) +
-          fila('/necesidades', 'Necesidades de la casa', 'Lo que falta esta semana: desayunos, droguería, habitaciones…') +
-          filaAcc('A.cambiarVistaReducida()', 'Vista reducida para cocineras y pinches', Datos.ajuste('vista.reducida') === false ? 'Desactivada: ven toda la app' : 'Activada: solo ven Calendario y Turnos (y consultan menús y hojas de cocina)') + '</div>';
-      }
     }
-    if (!vistaReducida() && puedoProveedores()) html += '<h3>Platos</h3><div class="tarjeta fina">' + fila('/familias', 'Familias de platos', familias().length + ' familias · añadir, renombrar y ordenar') + '</div><h3>Compras</h3><div class="tarjeta fina">' + fila('/proveedores', 'Proveedores', plural(Datos.lista('proveedores').length, 'proveedor', 'proveedores') + ' · teléfonos, cómo y cuándo se pide, qué nos sirven') +
+    // 0.9.4: todo en grupos plegados, de uno en uno; la cabecera dice qué hay dentro y si falta algo
+    var adm = HOJA && esAdmin(), prov = puedoProveedores();
+    var solo = esAdmin() ? '' : '<p class="sub peq" style="margin:6px 0">Solo administración cambia los ajustes.</p>';
+    var lAl = prov ? alProximos() : [], nAl = lAl.filter(function (x) { return x.usos.length; }).length, cAl = prov ? catalogoSinVer().length : 0;
+    html += grupo('al', 'Alérgenos', 'Por confirmar, en tabla y pedir a proveedores', nAl ? nAl + ' por confirmar' : '', !prov ? '' :
+      fila('/alergenos', 'Alérgenos por confirmar', (nAl ? nAl + ' en los próximos menús' : 'Nada en los próximos menús') + (cAl ? ' · ' + num(cAl) + ' sin verificar en el catálogo' : '')) +
       fila('/alergenos-tabla', 'Alérgenos en tabla', 'Todos los ingredientes a la vez: filtrar, marcar en fila y proponer en bloque') +
-fila('/alergenos', 'Alérgenos por confirmar', (function () { var l = alProximos(), n = l.filter(function (x) { return x.usos.length; }).length, c = catalogoSinVer().length; return (n ? n + ' en los próximos menús' : 'Nada en los próximos menús') + (c ? ' · ' + num(c) + ' sin verificar en el catálogo' : ''); })()) +
-      fila('/alergenos-proveedores', 'Pedir alérgenos a proveedores', 'Mensaje o Excel para que cada uno los rellene') + '</div>';
-    html += '<h3>Ajustes</h3><div class="tarjeta fina">' +
-      (esAdmin() ? '' : '<p class="sub peq" style="margin:6px 0">Solo administración cambia los ajustes.</p>') +
+      fila('/alergenos-proveedores', 'Pedir alérgenos a proveedores', 'Mensaje o Excel para que cada uno los rellene'));
+    html += grupo('cat', 'Catálogo', prov ? 'Ingredientes, familias, menús y proveedores' : 'Ingredientes y menús guardados', '',
+      fila('/ingredientes', 'Ingredientes', Datos.lista('ingredientes').length + ' ingredientes') +
+      (adm ? fila('/categorias', 'Categorías de ingredientes', categorias().length + ' categorías · añadir, renombrar, ordenar y unificar con las secciones antiguas') : '') +
+      (prov ? fila('/familias', 'Familias de platos', familias().length + ' familias · añadir, renombrar y ordenar') : '') +
+      fila('/menus', 'Menús guardados', Datos.lista('menus').length + ' menús') +
+      (prov ? fila('/proveedores', 'Proveedores', plural(Datos.lista('proveedores').length, 'proveedor', 'proveedores') + ' · teléfonos, cómo y cuándo se pide, qué nos sirven') : ''));
+    html += grupo('casa', 'Desayunos y casa', 'Desayuno estándar y hoja de necesidades', '', !adm ? '' :
+      fila('/desayuno', 'Desayuno estándar', desayunoTexto()) +
+      fila('/necesidades', 'Necesidades de la casa', 'Lo que falta esta semana: desayunos, droguería, habitaciones…') +
+      fila('/necesidades-hoja', 'Imprimir hoja de necesidades', 'Para entregar en mano a las hermanas (A4, dos caras)'));
+    html += grupo('per', adm ? 'Personas y turnos' : 'Turnos', adm ? 'Altas, quién confirma, plazos y lo que ven las cocineras' : 'Quién confirma los turnos', '',
+      (adm ? fila('/personas', 'Personas', 'Altas, papeles y claves') : solo) +
+      filaAcc('A.quienConfirma()', 'Quién confirma los turnos', quienConfirmaTurnos() === 'cualquiera' ? 'Cualquier otra compañera' : 'La supervisora (y administración)') +
+      (adm ? fila('/plazos', 'Plazos de cada evento', 'Turnos ' + diasPlazo('turnos') + ' · Menú ' + diasPlazo('menu') + ' · Pedidos ' + diasPlazo('pedidos') + ' · Cierre ' + diasPlazo('cierre') + ' días antes') +
+        filaAcc('A.cambiarVistaReducida()', 'Vista reducida para cocineras y pinches', Datos.ajuste('vista.reducida') === false ? 'Desactivada: ven toda la app' : 'Activada: solo ven Calendario y Turnos (y consultan menús y hojas de cocina)') +
+        fila('/guia', 'Guía para las cocineras', 'La que ven ellas en Más (para revisarla)') : ''));
+    html += grupo('rac', 'Raciones y margen', 'Margen de compra y raciones de niños', '', solo +
       filaAcc('A.margenGeneral()', 'Margen de compra general', margenGen + ' % sobre las raciones (cada plato puede tener el suyo)') +
       filaAcc("A.editarRacionNino('racion.nino58','Ración de niño 5–8')", 'Ración de niño 5–8', num(rac58, 2) + ' raciones por niño de 5 a 8 años') +
-      filaAcc("A.editarRacionNino('racion.nino04','Ración de niño 0–4')", 'Ración de niño 0–4', num(rac04, 2) + ' raciones por niño de 0 a 4 años') +
-      filaAcc('A.quienConfirma()', 'Quién confirma los turnos', quienConfirmaTurnos() === 'cualquiera' ? 'Cualquier otra compañera' : 'La supervisora (y administración)') +
-      '</div>';
-
-    html += '<h3>Copia de seguridad</h3><div class="tarjeta fina">' +
+      filaAcc("A.editarRacionNino('racion.nino04','Ración de niño 0–4')", 'Ración de niño 0–4', num(rac04, 2) + ' raciones por niño de 0 a 4 años'));
+    html += grupo('exc', 'Excel y copias', adm ? 'Exportar, importar y guardar copia' : 'Guardar copia y exportar', m.copiaRecomendada || !m.ultimaCopia ? 'falta hacer copia' : '',
       (m.copiaRecomendada ? '<div class="avisos" style="margin:6px 0">Hay cambios importantes desde la última copia.</div>' : '') +
       filaAcc('A.copia()', 'Guardar copia de seguridad', 'Un archivo con TODO; te pregunta dónde guardarlo. Última: ' + dc) +
+      '<p class="sub peq">' + (HOJA ? 'Los datos están en la hoja de Google, que se copia sola cada noche. Esta copia es un extra para guardar en ' : 'Guarda las copias en ') + '<b>APP_MENUS\\copias</b> del ordenador (o envíatelas por WhatsApp o correo desde el móvil).</p>' +
       (HOJA ? '' : filaAcc('A.elegirArchivo(\'restaurar\')', 'Restaurar desde copia', 'Deja la app como estaba en la copia (antes guarda lo actual)')) +
       (respaldo && !HOJA ? filaAcc('A.recuperarRespaldo()', 'Deshacer la última restauración', 'Vuelve a como estaba justo antes') : '') +
-      '</div><p class="sub peq">' + (HOJA ? 'Los datos están en la hoja de Google, que se copia sola cada noche. Esta copia es un extra para guardar en ' : 'Guarda las copias en ') + '<b>APP_MENUS\\copias</b> del ordenador (o envíatelas por WhatsApp o correo desde el móvil).</p>';
-
-    html += '<h3>Exportar para leer (Excel)</h3><div class="tarjeta fina">' +
-      filaAcc('A.csv(\'platos\')', 'Platos e ingredientes (CSV)', 'Con alérgenos y familias') +
-      filaAcc('A.csv(\'menus\')', 'Menús por evento (CSV)', 'Día, servicio, platos y raciones') +
-      '<p class="sub peq" style="margin:6px 0">Solo para consultar: no sirven para restaurar.</p></div>';
-
-    html += '<h3>App</h3><div class="tarjeta fina">' +
-      fila('/sugerencias', 'Sugerencia o fallo', 'Anota lo que falla o falta' + (pend ? ' · ' + pend + ' pendientes' : '')) +
-      fila('/ingredientes', 'Ingredientes', Datos.lista('ingredientes').length + ' ingredientes') +
-      fila('/menus', 'Menús guardados', Datos.lista('menus').length + ' menús') +
+      (adm ? filaAcc('A.exportarCatalogo()', 'Exportar catálogo (Excel)', 'Ingredientes, formatos de compra, alérgenos y proveedores, con lo que falta en cada uno') +
+        filaAcc('A.importarIng()', 'Importar ingredientes (Excel)', 'El catálogo exportado (con los cambios) o el modelo de alta rápida: enseña lo que cambia antes de guardar') +
+        filaAcc('A.subirCatalogo()', 'Subir catálogo desde una copia JSON', 'Ingredientes, platos y menús de una copia de seguridad') : '') +
+      filaAcc('A.csv(\'platos\')', 'Platos e ingredientes (CSV)', 'Solo para leer: con alérgenos y familias') +
+      filaAcc('A.csv(\'menus\')', 'Menús por evento (CSV)', 'Solo para leer: día, servicio, platos y raciones'));
+    html += grupo('ayu', 'Ayuda', 'Cómo se usa, sugerencias y fallos', pend ? plural(pend, 'pendiente', 'pendientes') : '',
       fila('/ayuda', 'Ayuda (manual breve)', 'Cómo se usa la app') +
-      (HOJA ? '' : filaAcc('A.nombrarDispositivo()', 'Nombre de este dispositivo', (d.nombre || 'sin nombre') + ' · código ' + d.id)) + '</div>';
-
-    if (!CONFIG.API_URL) {
-      html += '<h3>Modo demostración</h3><div class="tarjeta fina">' +
-        fila('/gestor-demo', 'Eventos de prueba (simula la app de gestión)', 'Para probar cambios de fechas, raciones por servicio, alergias u hora') +
-        '<div class="fila toca" onclick="A.restablecer()"><span class="izq"><b style="color:var(--error)">Restablecer datos de ejemplo</b><br><span class="sub">Borra lo que hayas cambiado en este dispositivo</span></span><span class="der">›</span></div></div>';
-    }
+      fila('/sugerencias', 'Sugerencia o fallo', 'Anota lo que falla o falta' + (pend ? ' · ' + pend + ' pendientes' : '')) +
+      (HOJA ? '' : filaAcc('A.nombrarDispositivo()', 'Nombre de este dispositivo', (d.nombre || 'sin nombre') + ' · código ' + d.id)));
+    if (!CONFIG.API_URL) html += grupo('demo', 'Modo demostración', 'Eventos de prueba y datos de ejemplo', '',
+      fila('/gestor-demo', 'Eventos de prueba (simula la app de gestión)', 'Para probar cambios de fechas, raciones por servicio, alergias u hora') +
+      '<div class="fila toca" onclick="A.restablecer()"><span class="izq"><b style="color:var(--error)">Restablecer datos de ejemplo</b><br><span class="sub">Borra lo que hayas cambiado en este dispositivo</span></span><span class="der">›</span></div>');
     html += '<p class="sub peq" style="text-align:center">' + esc(CONFIG.NOMBRE_CASA) + ' · Menús ' + esc(CONFIG.VERSION) + '<br>' +
       (HOJA ? 'Datos en la hoja de Google' + (Datos.estadoConexion().entorno === 'pruebas' ? ' de PRUEBAS' : '') + ', a través del puente.' : 'Modo demostración: los datos se guardan solo en este dispositivo.') + '</p>';
     html += '<input type="file" id="archivo" accept=".json,application/json" hidden>';
     pintar(html);
+    $$('.mas-g').forEach(function (g) {
+      g.querySelector('summary').onclick = function (ev) {
+        ev.preventDefault(); var abre = !g.open;
+        $$('.mas-g').forEach(function (o) { o.open = false; });
+        g.open = abre; estado.masAb = abre ? g.dataset.g : '';
+        if (abre) { var y = g.getBoundingClientRect().top, b = (document.querySelector('.barra') || {}).offsetHeight || 0; if (y < b) window.scrollBy(0, y - b - 8); }
+      };
+    });
+    /** Grupo plegado. Sin contenido, no sale. Con aviso, se ve en la cabecera. */
+    function grupo(id, t, que, aviso, cuerpo) {
+      if (!cuerpo) return '';
+      return '<details class="tarjeta fina mas-g" data-g="' + id + '"' + (estado.masAb === id ? ' open' : '') + '><summary><span class="izq"><b>' + t + '</b><br><span class="sub">' + que + '</span></span>' +
+        (aviso ? '<span class="etiqueta pendiente">' + esc(aviso) + '</span>' : '<span class="sub">' + (cuerpo.match(/class="fila toca"/g) || []).length + '</span>') + '</summary>' + cuerpo + '</details>';
+    }
     function fila(r, t, s) { return '<div class="fila toca" onclick="A.ir(\'' + r + '\')"><span class="izq"><b>' + t + '</b><br><span class="sub">' + esc(s) + '</span></span><span class="der">›</span></div>'; }
     function filaAcc(acc, t, s) { return '<div class="fila toca" onclick="' + acc + '"><span class="izq"><b>' + t + '</b><br><span class="sub">' + esc(s) + '</span></span><span class="der">›</span></div>'; }
   }
