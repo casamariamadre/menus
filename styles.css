@@ -820,3 +820,7 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
 .lista-dias .turno-l .cocinera-serv { font-size: 12px; }
 @media (max-width: 760px) { .lista-dias .serv-l { grid-template-columns: 1fr; gap: 2px; padding-bottom: 8px; } }
 @media (max-width: 560px) { .guardar-fijo .btn.sec { padding: 8px 14px; } .guardar-fijo .btn ~ .sub { font-size: 11px; line-height: 1.2; } }
+
+/* 0.9.0 · comen juntos */
+.caja-union .fila { flex-wrap: wrap; gap: 6px; }
+.caja-union p { margin: 6px 0; }
