@@ -1053,6 +1053,7 @@
         case 'plato': marcarMenu('platos'); vPlato(a); break;
         case 'plato-editar': marcarMenu('platos'); vPlatoForm(a); break;
         case 'receta': marcarMenu('platos'); vReceta(a); break;
+        case 'imprimir-receta': marcarMenu(a === 'plato' ? 'platos' : 'eventos'); vRecetaImprimir(a, b); break;
         case 'compras': marcarMenu('compras'); a ? vCompra(a) : vCompras(); break;
         case 'ingredientes': marcarMenu('compras'); if (!regreso && ['ingredientes', 'ingrediente'].indexOf(estado.rutaAnt) < 0) { estado.arbolIng = {}; estado.buscaIng = ''; } vIngredientes(); break;
         case 'ingrediente': marcarMenu('compras'); vIngredienteForm(a); break;
@@ -2020,7 +2021,7 @@
 
 
   // ===== 0.5.13 · Vista reducida (cocineras y pinches) =====
-  var RUTAS_REDUCIDA = ['eventos', 'turnos', 'mas', 'hoja', 'ayuda', 'guia', 'sugerencias'];
+  var RUTAS_REDUCIDA = ['eventos', 'turnos', 'mas', 'hoja', 'imprimir-receta', 'ayuda', 'guia', 'sugerencias'];
   function vistaReducida() {
     if (!HOJA || !Datos.haySesion()) return false;
     var p = (Datos.persona() || {}).papel;
@@ -2448,7 +2449,7 @@
       if (et) html += '<div class="hc-linea">Cocina: ' + coc + (ay ? ' · <b>pide ayuda</b>' : aten ? ' · ayuda: ' + esc(aten.atendidaPor || '') : '') + '</div>';
       html += v.filas.length ? '<table class="hc-tabla"><tbody>' + v.filas.map(function (x) {
         var c = CURSOS.filter(function (cc) { return cc.id === x.curso; })[0];
-        return '<tr><td class="hc-curso">' + esc(c ? c.nombre : x.curso) + '</td><td>' + esc(x.nombre) + '</td><td class="hc-als">' + (x.alergenos.length ? esc(nombresAl(x.alergenos)) : x.duda ? '<b>sin confirmar</b>' : '—') + '</td></tr>';
+        return '<tr><td class="hc-curso">' + esc(c ? c.nombre : x.curso) + '</td><td>' + esc(x.nombre) + (!v.cerrado && plato(x.id) ? ' <button class="enlace no-imprimir ri-ver" onclick="A.ir(\'/imprimir-receta/' + jsq(s.id) + '/' + jsq(x.id) + '\')">Receta</button>' : '') + '</td><td class="hc-als">' + (x.alergenos.length ? esc(nombresAl(x.alergenos)) : x.duda ? '<b>sin confirmar</b>' : '—') + '</td></tr>';
       }).join('') + '</tbody></table>' : '<div class="hc-falta">Sin menú asignado</div>';
       if (v.especiales.length) html += '<div class="hc-linea"><b>Raciones especiales:</b> ' + v.especiales.map(function (x) { return esc(x.comensal) + ': ' + (x.platos.length ? esc(x.platos.map(function (p) { return p.nombre; }).join(', ')) : '<span class="hc-falta">sin plato</span>'); }).join(' · ') + '</div>';
       var conEsp = v.especiales.map(function (x) { return x.comensal; });
@@ -2463,6 +2464,7 @@
       if (!v.cerrado) (s.especiales || []).forEach(function (es) { var du = (es.platos || []).filter(function (pid) { return dudaAlPlato(plato(pid) || {}); }); if (du.length) dudC.push(es.comensal + ': ' + du.map(nombrePlato).join(', ')); });
       if (dudC.length) html += '<div class="hc-linea hc-aviso">⚠︎ Sin confirmar, no servir hasta mirar la etiqueta → ' + esc(dudC.join(' · ')) + '</div>';
       if (choques.length) html += '<div class="hc-linea hc-aviso">⚠︎ ' + esc(choques.join(' · ')) + '</div>';
+      if (!v.cerrado && v.filas.length) html += '<button class="btn mini sec no-imprimir" style="margin-top:8px" onclick="A.ir(\'/imprimir-receta/' + jsq(s.id) + '\')">Ver e imprimir las recetas</button>';
       html += '<div class="hc-notas">Notas / extras:</div></div>';
     });
     html += '<div class="hc-pie">Los alérgenos salen de los ingredientes del catálogo. Comprueba siempre la etiqueta del producto.</div></div>';
@@ -2727,7 +2729,7 @@
     var mods = (Datos.meta().modalidades || []).slice();
     if (s.modalidad && mods.indexOf(s.modalidad) < 0) mods = mods.concat([s.modalidad]);
     var html = '<div class="guardar-fijo"><button class="btn" onclick="A.listoServicio(\'' + jsq(s.id) + '\')">Listo</button>' +
-      '<button class="btn sec" onclick="A.guardarMenu(\'' + jsq(s.id) + '\')">Guardar como menú</button><span class="sub peq">Los cambios se guardan solos.</span></div>' +
+      '<button class="btn sec" onclick="A.guardarMenu(\'' + jsq(s.id) + '\')">Guardar como menú</button><button class="btn sec" onclick="A.ir(\'/imprimir-receta/' + jsq(s.id) + '\')">Imprimir recetas</button><span class="sub peq">Los cambios se guardan solos.</span></div>' +
       '<div class="sub" style="margin-bottom:10px">' + esc(nombreServ(s)) + ' · ' + paxTxt(s) + cocineraServ(s) + (eventoPasado(e) ? ' · <b>corrigiendo lo que se sirvió</b>' : '') + '</div>';
     if (s.fecha < evU(e).entrada || s.fecha > evU(e).salida) html += '<div class="avisos fuerte">⚠︎ Este servicio queda fuera de las fechas del evento (' + rango(e) + '). Revísalo o elimínalo.</div>';
     if (s.revisarEsp) html += '<div class="avisos"><b>⚠︎ Se cambió un plato:</b> revisa que las raciones especiales siguen siendo correctas.<br><button class="btn mini" style="margin-top:6px" onclick="A.espRevisadas(\'' + jsq(s.id) + '\')">Ya están revisadas</button></div>';
@@ -3163,7 +3165,7 @@
     // 0.6.9: lo más usado, arriba; duplicar y eliminar, al final
     var html = '<div class="btns-arriba">' + (p.estado !== 'aprobado' && esGestoraTurnos() ? '<button class="btn ok" onclick="A.aprobar(\'' + jsq(p.id) + '\')">✓ Aprobar</button>' : '') +
       (p.estado !== 'corregir' && esGestoraTurnos() ? '<button class="btn sec" onclick="A.pedirCorreccion(\'' + jsq(p.id) + '\')">Pedir corrección</button>' : '') +
-      '<button class="btn sec" onclick="A.editarPlato(\'' + jsq(p.id) + '\')">Editar</button></div>' +
+      '<button class="btn sec" onclick="A.editarPlato(\'' + jsq(p.id) + '\')">Editar</button><button class="btn sec" onclick="A.ir(\'/imprimir-receta/plato/' + jsq(p.id) + '\')">Imprimir receta</button></div>' +
       '<div class="tarjeta"><div class="servicio-cab"><span class="etiqueta ' + st.clase + '">' + st.nombre + '</span><span class="sub">' + tipoN(p.tipo) + ' · ' + esc(familiaN(p.familia)) + '</span></div>';
     if (p.estado === 'corregir' && p.comentario) html += '<div class="avisos" style="margin:10px 0 0;background:var(--error-suave);color:var(--error)"><b>Corrección pedida:</b> ' + esc(p.comentario) + '</div>';
     var revisar = p.ingredientes.map(function (x) { return ingrediente(x.ing); }).filter(function (i) { return i && ingSinConfirmar(i); });
@@ -3176,6 +3178,9 @@
       var i = ingrediente(x.ing);
       return '<div class="fila"><span class="izq">' + esc(i ? i.nombre : '¿?') + ' ' + (i && i.alergenos.length ? iconosDe(i.alergenos, 'p') : '') + '</span><span class="der">' + (i ? cantPorPersona(x.cant, i.unidad) : '') + '</span></div>';
     }).join('') : '<p class="sub">Sin ingredientes.</p>') + '</div>';
+    var pasosP = pasosDe(p);
+    if (p.condimentos) html += '<h3>Condimentos y básicos</h3><div class="tarjeta fina"><div class="sub">' + esc(p.condimentos) + '</div></div>';
+    html += '<h3>Cómo se hace</h3><div class="tarjeta fina">' + (pasosP.length ? '<ol class="rpasos">' + pasosP.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' : '<p class="sub" style="margin:0">Sin pasos todavía. Se escriben en «Editar».</p>') + '</div>';
     if (p.notas) html += '<div class="tarjeta fina"><b>Notas</b><div class="sub">' + esc(p.notas) + '</div></div>';
     html += '<div class="sub" style="margin-bottom:12px">' + esc(ultimaVez(p.id).txt) + ' · Margen de compra: ' + (p.margen != null ? p.margen : margenGen) + ' %' + (p.margen != null ? ' (propio)' : ' (general)') + '</div>';
     var cp = costePlato(p); if (cp.n && cp.faltan < cp.n) html += '<div class="sub" style="margin:-6px 0 12px">Coste por adulto: <b>' + (cp.faltan ? 'al menos ' : '') + cp.coste.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €</b>' + (cp.faltan ? ' · ' + plural(cp.faltan, 'ingrediente', 'ingredientes') + ' sin precio' : '') + '</div>';
@@ -3188,7 +3193,7 @@
   /** 0.10.0: «Añadir receta» vive en recetas.js, que solo se carga al abrirla. */
   function vReceta(sub) {
     var api = { Datos: Datos, esc: esc, num: num, plural: plural, cap: cap, titulo: titulo, pintar: pintar, toast: toast, ir: ir, modal: modal, cerrar: cerrar, buscador: buscador, ingRapido: ingRapido, ingrediente: ingrediente, iconosDe: iconosDe,
-      TIPOS: TIPOS, familias: familias, opcionesFam: opcionesFam, cargarXLSX: cargarXLSX, coste: costeProp, sinConfirmar: ingSinConfirmar, usados: usadosEnPlatos, noAlimento: noAlimento, SVG: SVG,
+      TIPOS: TIPOS, familias: familias, opcionesFam: opcionesFam, cargarXLSX: cargarXLSX, camposPasos: camposPasos, limpiaPasos: limpiaPasos, coste: costeProp, sinConfirmar: ingSinConfirmar, usados: usadosEnPlatos, noAlimento: noAlimento, SVG: SVG,
       salta: function (r) { estado.pilaReset = true; ir(r); } };
     if (window.Recetas) { window.Recetas.vista(api, sub); return; }
     titulo('Añadir receta', '/platos'); pintar('<div class="vacio">Cargando…</div>');
@@ -3202,7 +3207,7 @@
   function vPlatoForm(id) {
     var p = id === 'nuevo' ? null : Datos.uno('platos', id);
     if (!borradorPlato || borradorPlato.id !== (p ? p.id : 'nuevo')) {
-      borradorPlato = p ? clonar(p) : { id: 'nuevo', nombre: '', tipo: 'segundo', familia: '', notas: '', margen: null, ingredientes: [] };
+      borradorPlato = p ? clonar(p) : { id: 'nuevo', nombre: '', tipo: 'segundo', familia: '', notas: '', condimentos: '', pasos: '', margen: null, ingredientes: [] };
     }
     var b = borradorPlato;
     var margenGen = margenCompraGeneral();
@@ -3231,6 +3236,7 @@
     var als = alergenosPlato(b), dudaAl = b.ingredientes.map(function (x) { return ingrediente(x.ing); }).filter(function (i) { return i && ingSinConfirmar(i); });
     html += '<div class="tarjeta fina"><b>Alérgenos del plato:</b> ' + (als.length ? iconosDe(als) + ' <span class="sub">' + esc(nombresAl(als)) + '</span>' : (dudaAl.length || !b.ingredientes.length ? '<span class="sub">ninguno marcado</span>' : '<span class="sin-al">✓</span> ninguno')) +
       (dudaAl.length ? '<div class="avisos" style="margin:8px 0 0">⚠︎ Alérgenos sin confirmar en: ' + esc(dudaAl.map(function (i) { return i.nombre; }).join(', ')) + '. Mira la etiqueta.</div>' : '') + '</div>';
+    html += '<h3>Cómo se hace</h3><div class="tarjeta">' + camposPasos('pCond', b.condimentos, 'pPasos', b.pasos) + '</div>';
     html += '<div class="tarjeta"><label class="campo"><span>Margen de compra propio (%) · vacío = el general (' + margenGen + ' %)</span><input class="entrada" type="number" min="0" max="100" inputmode="numeric" id="pMargen" value="' + (b.margen != null ? b.margen : '') + '" placeholder="' + margenGen + '"></label>' +
       '<label class="campo" style="margin:0"><span>Notas (opcional)</span><textarea class="entrada" id="pNotas" placeholder="Variante sin huevo: rebozar solo con harina y agua">' + esc(b.notas) + '</textarea></label></div>';
     html += '<p class="sub peq" style="text-align:center">Al guardar, el plato queda pendiente de aprobar por el jefe de cocina.</p>';
@@ -3239,6 +3245,8 @@
     $('#pTipo').onchange = function () { b.tipo = this.value; };
     $('#pFam').onchange = function () { b.familia = this.value; };
     $('#pNotas').oninput = function () { b.notas = this.value; };
+    $('#pCond').oninput = function () { b.condimentos = this.value; };
+    $('#pPasos').oninput = function () { b.pasos = this.value; };
     $('#pMargen').oninput = function () { var v = this.value.trim(); b.margen = v === '' ? null : Math.max(0, Math.min(100, parseInt(v, 10) || 0)); };
     buscador('pIngBus', 'pIngRes', function () {
       return ingsVivos.filter(function (i) { return !b.ingredientes.some(function (x) { return x.ing === i.id; }); })
@@ -3261,21 +3269,118 @@
     if (b.id === 'nuevo') {
       p = Datos.poner('platos', {
         nombre: b.nombre.trim(), tipo: b.tipo, familia: b.familia, estado: 'pendiente',
-        comentario: '', notas: b.notas.trim(), margen: b.margen, ingredientes: b.ingredientes
+        comentario: '', notas: b.notas.trim(), condimentos: (b.condimentos || '').trim(), pasos: limpiaPasos(b.pasos), margen: b.margen, ingredientes: b.ingredientes
       });
       toast('Plato creado · pendiente de aprobar');
     } else {
       var actual = Datos.uno('platos', b.id);
       var antes = actual ? actual.estado : '';
-      p = Datos.poner('platos', {
+      var nuevoP = Object.assign(actual ? clonar(actual) : {}, {
         id: b.id, nombre: b.nombre.trim(), tipo: b.tipo, familia: b.familia,
-        notas: b.notas.trim(), margen: b.margen, ingredientes: b.ingredientes,
-        estado: 'pendiente', comentario: ''
+        notas: b.notas.trim(), condimentos: (b.condimentos || '').trim(), pasos: limpiaPasos(b.pasos), margen: b.margen, ingredientes: b.ingredientes
       });
-      toast(antes === 'aprobado' ? 'Guardado · vuelve a revisión' : 'Guardado · pendiente de aprobar');
+      // 0.12.0: si solo cambian los pasos, un plato aprobado sigue aprobado
+      var firma = function (x) { return JSON.stringify([x.nombre, x.tipo, x.familia, x.notas || '', x.condimentos || '', x.margen == null ? null : x.margen, (x.ingredientes || []).map(function (y) { return [y.ing, Number(y.cant)]; })]); };
+      var soloPasos = antes === 'aprobado' && firma(actual) === firma(nuevoP);
+      if (!soloPasos) { nuevoP.estado = 'pendiente'; nuevoP.comentario = ''; }
+      p = Datos.poner('platos', nuevoP);
+      toast(soloPasos ? 'Guardado' : antes === 'aprobado' ? 'Guardado · vuelve a revisión' : 'Guardado · pendiente de aprobar');
     }
     borradorPlato = null;
     ir('/plato/' + p.id);
+  }
+  // ===== 0.12.0 · Pasos de la receta y «Imprimir receta» =====
+  /** Un paso por línea, sin numeración delante (la pone la app). */
+  function limpiaPasos(t) {
+    return String(t || '').split(/\r?\n/).map(function (l) { return l.replace(/^\s*(?:paso\s+\d+\s*[:.)\-–]?\s*|\d{1,2}\s*[.)]\s+|[-–•*]\s+)/i, '').trim(); }).filter(Boolean).join('\n');
+  }
+  function pasosDe(p) { var t = limpiaPasos(p && p.pasos); return t ? t.split('\n') : []; }
+  function camposPasos(idC, cond, idP, pasos) {
+    return '<label class="campo"><span>Condimentos y básicos (opcional)</span><input class="entrada" id="' + idC + '" maxlength="300" value="' + esc(cond || '') + '" placeholder="Sal, aceite de oliva, pimentón, laurel"></label>' +
+      '<p class="sub peq" style="margin:-6px 0 12px">No cuentan para la compra <b>ni para los alérgenos</b>: lo que lleve alérgenos, ponlo como ingrediente.</p>' +
+      '<label class="campo" style="margin:0"><span>Pasos (opcional) · uno por línea, sin numerar</span><textarea class="entrada" id="' + idP + '" rows="7" maxlength="4000" placeholder="Sofreír la cebolla 10 minutos a fuego suave.&#10;Añadir el tomate y cocer 15 minutos.">' + esc(pasos || '') + '</textarea></label>';
+  }
+  /** Lo que queda fuera de los ingredientes: el campo propio o, en recetas importadas antes, el «Sin contar» de las notas. */
+  function condimentosDe(p) { if (p.condimentos) return p.condimentos; var m = /Sin contar: ([^\n]+?)\.?(?:\n|$)/.exec(p.notas || ''); return m ? m[1] : ''; }
+  function notasReceta(p) {
+    var t = (p.notas || '').replace(/^Receta para \d+( · (Excel [^\n]*?\.(xlsx|xlsm|xls|csv)|https?:\/\/\S+?))?(\.\s|\.?$|\n)/i, '');
+    return t.replace(/Sin contar: [^\n]+/, '').trim();   // ya sale en «Condimentos y básicos»
+  }
+  /** Unidad en la que se escribe un total: los kilos y litros, desde 1.000. */
+  function totalReceta(v, u) {
+    if ((u === 'g' || u === 'ml') && v >= 999.5) return { t: num(v / 1000, 2), u: u === 'g' ? 'kg' : 'l', f: 1000 };
+    if (u === 'ud.') return { t: num(Math.ceil(v - 1e-6), 0), u: u, f: 1 };
+    return { t: num(v, v < 10 ? 1 : 0), u: u, f: 1 };
+  }
+  function leeCant(t, f) {
+    t = String(t).trim().replace(/\s/g, '');
+    if (f === 1 && /^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, '');
+    var v = /^\d+([.,]\d+)?$/.test(t) ? parseFloat(t.replace(',', '.')) : NaN;
+    return v >= 0 ? v * f : null;
+  }
+  function racionAj(k, def) { var v = Number(Datos.ajuste('racion.' + k)); return isNaN(v) || Datos.ajuste('racion.' + k) == null ? def : v; }
+  /** Platos de una comida o cena con las raciones de cada uno (grupo + especiales), como en la compra. */
+  function recetasServ(s) {
+    var l = [], g = racionesGrupo(s);
+    function mas(pid, n, esp) {
+      var p = plato(pid); if (!p || p.borrado) return;
+      var x = l.filter(function (y) { return y.p.id === pid; })[0]; if (!x) { x = { p: p, grupo: 0, esp: 0 }; l.push(x); }
+      if (esp) x.esp += n; else x.grupo += n;
+    }
+    platosServicio(s).forEach(function (x) { mas(x.id, g, false); });
+    (s.especiales || []).forEach(function (es) { (es.platos || []).forEach(function (pid) { mas(pid, 1, true); }); });
+    return l;
+  }
+  /** #/imprimir-receta/plato/<plato> (se escribe para cuántos) · #/imprimir-receta/<servicio>[/<plato>] (raciones ya puestas).
+   *  Lo que se cambia aquí vale solo para la hoja: no toca la receta, ni la compra, ni el servicio. */
+  function vRecetaImprimir(a, b) {
+    var dePlato = a === 'plato', s = dePlato ? null : servicio(a), p0 = dePlato ? plato(b) : null;
+    if (s && servComun(s).id !== s.id) { location.replace('#/imprimir-receta/' + encodeURIComponent(servComun(s).id) + (b ? '/' + encodeURIComponent(b) : '')); return; }
+    if (dePlato ? !p0 || p0.borrado : !s) { ir(vistaReducida() ? '/turnos' : dePlato ? '/platos' : '/eventos'); return; }
+    var e = s && evento(s.evento), red = vistaReducida(), clave = dePlato ? 'p|' + b : 's|' + a;
+    var atras = dePlato ? (red ? '/turnos' : '/plato/' + b) : red ? '/hoja/' + principalDe(s.evento) : '/servicio/' + s.id;
+    if (!estado.recImp || estado.recImp.clave !== clave) estado.recImp = { clave: clave, ad: 10, n58: 0, n04: 0, rac: {}, cant: {} };
+    var R = estado.recImp, todas = dePlato ? [{ p: p0 }] : recetasServ(s), lista = b && !dePlato ? todas.filter(function (x) { return x.p.id === b; }) : todas;
+    titulo(dePlato || lista.length === 1 ? 'Imprimir receta' : 'Imprimir recetas', atras);
+    document.body.classList.add('modo-hoja');
+    var deAd = Math.round((R.ad * racionAj('adulto', 1) + R.n58 * racionAj('nino58', 0.5) + R.n04 * racionAj('nino04', 0)) * 100) / 100;
+    function raciones(x) { return R.rac[x.p.id] != null ? R.rac[x.p.id] : dePlato ? deAd : Math.round((x.grupo + x.esp) * 100) / 100; }
+    var html = '<div class="no-imprimir"><div class="fila-btns" style="margin:0 0 12px"><button class="btn" onclick="A.imprimir()">Imprimir / Guardar PDF</button><button class="btn borde" onclick="A.volver(\'' + jsq(atras) + '\')">Volver</button></div>';
+    if (dePlato) html += '<div class="tarjeta"><b>¿Para cuántos?</b><div class="ri-para">' + [['ad', 'Adultos'], ['n58', 'Niños 5–8'], ['n04', 'Niños 0–4']].map(function (x) {
+      return '<label class="campo"><span>' + x[1] + '</span><input class="entrada" id="ri_' + x[0] + '" type="number" min="0" max="2000" inputmode="numeric" value="' + R[x[0]] + '"></label>'; }).join('') + '</div></div>';
+    else if (todas.length > 1) html += '<div class="chips" style="margin-bottom:12px"><button class="chip' + (b ? '' : ' activo') + '" onclick="A.recImpVer(\'' + jsq(s.id) + '\')">Todas</button>' + todas.map(function (x) {
+      return '<button class="chip' + (b === x.p.id ? ' activo' : '') + '" onclick="A.recImpVer(\'' + jsq(s.id) + '\',\'' + jsq(x.p.id) + '\')">' + esc(x.p.nombre) + '</button>'; }).join('') + '</div>';
+    var tocado = Object.keys(R.cant).length || Object.keys(R.rac).length;
+    html += '<p class="sub">Puedes cambiar las raciones y cualquier cantidad: vale <b>solo para esta hoja</b>; la receta y la compra no cambian.' + (tocado ? ' <button class="enlace" onclick="A.recImpDe0()">Deshacer los cambios</button>' : '') + '</p></div>';
+    if (!lista.length) html += '<div class="vacio">Esta comida no tiene platos todavía.</div>';
+    html += lista.map(function (x) {
+      var p = x.p, n = raciones(x), als = alergenosPlato(p), trz = window.CONFIG.TRAZAS ? trazasPlato(p) : [], pasos = pasosDe(p), cond = condimentosDe(p), nt = notasReceta(p);
+      var ings = (p.ingredientes || []).map(function (y) { return { x: y, i: ingrediente(y.ing) }; }), dud = ings.filter(function (y) { return y.i && ingSinConfirmar(y.i); }).map(function (y) { return y.i.nombre; });
+      var para = dePlato ? plural(R.ad, 'adulto', 'adultos') + (R.n58 + R.n04 ? ' y ' + plural(R.n58 + R.n04, 'niño', 'niños') : '') : paxTxt(s);
+      var h = '<div class="hoja-cocina ri-hoja"><div class="hc-cab"><div><div class="hc-t">Receta</div><div class="hc-g">' + esc(p.nombre) + '</div>' +
+        '<div class="hc-s">' + (s ? esc(nombreEv(evU(e) || e)) + ' · ' + cap(fechaLarga(s.fecha)) + ' · ' + turnoN(s.turno) : esc(tipoN(p.tipo)) + (p.familia ? ' · ' + esc(familiaN(p.familia)) : '')) + '</div></div>' +
+        '<div class="ri-rac"><label><input class="ri-in" data-rac="' + esc(p.id) + '" inputmode="decimal" aria-label="Raciones" value="' + esc(num(n)) + '"> raciones</label><div class="hc-fecha">' +
+        (R.rac[p.id] != null ? 'cambiadas a mano' : x.esp && x.grupo ? num(x.grupo) + ' del grupo + ' + num(x.esp) + (x.esp === 1 ? ' especial' : ' especiales') : x.esp ? 'raciones especiales' : esc(para)) + '</div></div></div>' +
+        (p.estado !== 'aprobado' ? '<div class="hc-al hc-duda"><b>Receta sin aprobar.</b></div>' : '') +
+        '<div class="hc-al"><b>Alérgenos:</b> ' + (als.length ? '<span class="hc-aviso">' + esc(nombresAl(als)) + '</span>' : dud.length || !ings.length ? 'ninguno marcado' : 'ninguno') + (trz.length ? ' · Puede contener trazas de: ' + esc(nombresAl(trz)) : '') + '</div>' +
+        (dud.length ? '<div class="hc-al hc-duda"><b>⚠ Sin confirmar en:</b> ' + esc(dud.join(', ')) + '. Mira la etiqueta.</div>' : '');
+      h += '<table class="hc-tabla ri-tabla"><thead><tr><th>Ingrediente</th><th class="ri-n">Por adulto</th><th class="ri-n">Total</th><th class="ri-real">Real</th></tr></thead><tbody>' + ings.map(function (y) {
+        var k = p.id + '|' + y.x.ing, u = y.i ? y.i.unidad : '', cu = R.cant[k] != null ? R.cant[k] : Number(y.x.cant) || 0, t = totalReceta(cu * n, u), cam = R.cant[k] != null;
+        return '<tr' + (cam ? ' class="ri-cam"' : '') + '><td>' + esc(y.i ? y.i.nombre : '¿?') + (cam ? ' *' : '') + '</td><td class="ri-n"><input class="ri-in" data-cu="' + esc(k) + '" inputmode="decimal" aria-label="Por adulto" value="' + esc(num(cu, 2)) + '"><span class="ri-u">' + esc(u) + '</span></td>' +
+          '<td class="ri-n"><input class="ri-in ri-tot" data-tot="' + esc(k) + '" data-f="' + t.f + '" data-n="' + n + '" inputmode="decimal" aria-label="Total"' + (n > 0 ? '' : ' disabled') + ' value="' + esc(t.t) + '"><span class="ri-u">' + esc(t.u) + '</span></td><td class="ri-real"></td></tr>';
+      }).join('') + '</tbody></table>';
+      if (ings.some(function (y) { return R.cant[p.id + '|' + y.x.ing] != null; })) h += '<div class="hc-nota">* Cantidad cambiada solo para esta hoja.</div>';
+      if (cond) h += '<div class="hc-linea ri-bl"><b>Condimentos y básicos:</b> ' + esc(cond) + '</div>';
+      h += '<div class="ri-bl"><b>Cómo se hace</b>' + (pasos.length ? '<ol class="rpasos">' + pasos.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' : '<div class="hc-nota">La receta no tiene pasos escritos.</div>') + '</div>';
+      if (nt) h += '<div class="hc-linea ri-bl"><b>Notas de la receta:</b> ' + esc(nt) + '</div>';
+      h += '<div class="hc-notas ri-notas">Apuntes:</div><div class="hc-pie">La sal, el líquido y los tiempos no suben igual que los ingredientes: ajústalos probando. Cantidades sin margen de compra; las unidades, redondeadas hacia arriba. Comprueba siempre la etiqueta.</div></div>';
+      return h;
+    }).join('');
+    pintar(html);
+    ['ad', 'n58', 'n04'].forEach(function (k) { var c = $('#ri_' + k); if (c) c.onchange = function () { R[k] = Math.max(0, Math.min(2000, parseInt(this.value, 10) || 0)); R.rac = {}; renderQuieto(); }; });
+    $$('#vista [data-rac]').forEach(function (c) { c.onchange = function () { var v = leeCant(this.value, 1); if (v != null) R.rac[c.dataset.rac] = v; renderQuieto(); }; });
+    $$('#vista [data-cu]').forEach(function (c) { c.onchange = function () { var v = leeCant(this.value, 1); if (v != null) R.cant[c.dataset.cu] = v; renderQuieto(); }; });
+    $$('#vista [data-tot]').forEach(function (c) { c.onchange = function () { var v = leeCant(this.value, Number(c.dataset.f)), m = Number(c.dataset.n); if (v != null && m > 0) R.cant[c.dataset.tot] = v / m; renderQuieto(); }; });
   }
   /** 0.8.6: lo que no se come (droguería, lencería…) no lleva alérgenos que confirmar. */
   function noAlimento(i) { return ['Droguería y limpieza', 'Lencería y habitaciones'].indexOf(i.categoria) >= 0; }
@@ -5881,6 +5986,8 @@
       var y = window.scrollY; render(); window.scrollTo(0, y);
     },
     volver: function (def) { volver(def); },
+    recImpVer: function (sid, pid) { location.replace('#/imprimir-receta/' + encodeURIComponent(sid) + (pid ? '/' + encodeURIComponent(pid) : '')); },
+    recImpDe0: function () { if (estado.recImp) { estado.recImp.rac = {}; estado.recImp.cant = {}; } renderQuieto(); },
     nombreCorto: function (eid) {
       var e = evento(eid); if (!e || !esAdmin()) return;
       var a = Datos.ajuste('evento.alias.' + eid), auto = nombreCortoAuto(e.grupo) || e.grupo;

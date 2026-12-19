@@ -1,7 +1,7 @@
 /*
  * 0.10.0 · AÑADIR RECETA. Se carga solo al abrir esa pantalla.
  * De un texto, un Excel, un enlace o una foto saca los ingredientes, calcula la cantidad por adulto
- * y los busca entre los ingredientes de la casa. No guarda la elaboración.
+ * y los busca entre los ingredientes de la casa. 0.12.0: pasos y condimentos, escritos a mano o en el Excel.
  */
 (function () {
   'use strict';
@@ -197,7 +197,7 @@
 
   // ---------- Receta en preparación ----------
   function nueva(d) {
-    var r = { nombre: d.nombre || '', tipo: d.tipo || 'segundo', familia: d.familia || '', adultos: d.adultos || null, origen: d.origen || '', lineas: [], saltadas: d.saltadas || [], hecha: '' };
+    var r = { nombre: d.nombre || '', tipo: d.tipo || 'segundo', familia: d.familia || '', adultos: d.adultos || null, origen: d.origen || '', pasos: X.limpiaPasos(d.pasos), condimentos: d.condimentos || null, lineas: [], saltadas: d.saltadas || [], hecha: '' };
     (d.lineas || []).forEach(function (l) {
       var b = buscar(l.nombre), x = Object.assign({}, l, { ing: b.mejor ? b.mejor.id : '', seguro: b.seguro, lista: b.lista.map(function (i) { return i.id; }), pieza: b.pieza || pesoPieza(l.nombre), piezaMia: !!b.pieza, manual: null, dentro: null });
       r.lineas.push(x);
@@ -324,12 +324,15 @@
       '<h3>Ingredientes · cantidad por adulto</h3><div class="tarjeta fina">' + (filas || '<p class="sub">Ninguno todavía.</p>') +
       '<input class="entrada" id="rBus" placeholder="Añadir otro ingrediente…" autocomplete="off" style="margin-top:10px"><div id="rRes" class="lista-bus"></div></div>' +
       (no.length ? '<h3>No incluidos</h3><div class="tarjeta fina">' + no.map(function (k) { return '<div class="fila"><span class="izq">' + X.esc(r.lineas[k].orig) + '</span><button type="button" class="enlace" data-mete="' + k + '">Añadir</button></div>'; }).join('') + '<p class="sub peq" style="margin:8px 0 0">No cuentan para la compra ni para los alérgenos. Si alguno lleva alérgenos (mezclas de especias, colorantes…), añádelo.</p></div>' : '') +
+      '<h3>Cómo se hace</h3><div class="tarjeta">' + X.camposPasos('rCond', conds(r), 'rPasos', r.pasos) + '</div>' +
       (r.saltadas.length ? '<div class="tarjeta fina"><b>No parecen ingredientes</b>' + r.saltadas.map(function (t) { return '<div class="sub peq">' + X.esc(t) + '</div>'; }).join('') + '</div>' : '') +
       '<p class="sub peq" style="text-align:center">' + (si.length && (coste || sinP) ? 'Coste por adulto: ' + (coste ? X.num(coste) + ' €' : 'sin datos') + (sinP ? ' · sin precio: ' + sinP + ' de ' + si.length : '') + '<br>' : '') + 'El plato queda pendiente de aprobar. Los niños y el margen se calculan después, en la compra.</p>');
     $('#rNom').oninput = function () { r.nombre = this.value; };
     $('#rTipo').onchange = function () { r.tipo = this.value; };
     $('#rFam').onchange = function () { r.familia = this.value; };
     $('#rAd').onchange = function () { var n = parseInt(this.value, 10); r.adultos = n > 0 ? n : null; quieto(); };
+    $('#rCond').oninput = function () { r.condimentos = this.value; };
+    $('#rPasos').oninput = function () { r.pasos = this.value; };
     $('#rGuardar').onclick = guardar;
     [].forEach.call(document.querySelectorAll('[data-mete]'), function (b) { b.onclick = function () { r.lineas[+b.dataset.mete].dentro = true; quieto(); }; });
     [].forEach.call(document.querySelectorAll('.rec-l'), function (f) {
@@ -346,6 +349,8 @@
     X.buscador('rBus', 'rRes', items, function (id) { pon({ orig: 'Añadido a mano', nombre: X.ingrediente(id).nombre, v: null, t: null }, id); }, function (t) { X.ingRapido(t, function (i) { pon({ orig: 'Añadido a mano', nombre: i.nombre, v: null, t: null }, i.id); }); });
     function pon(l, id) { r.lineas.push(Object.assign(l, { ing: id, seguro: true, lista: [], pieza: null, manual: null, dentro: true })); quieto(); }
   }
+  /** Condimentos: los escritos o, si no se han tocado, lo que queda fuera de la receta. */
+  function conds(r) { return r.condimentos != null ? r.condimentos : X.cap(r.lineas.filter(function (l) { return !dentro(l, r); }).map(function (l) { return (l.nombre || l.orig).toLowerCase(); }).join(', ')); }
   function quieto() { var y = window.scrollY; vRevisar(); window.scrollTo(0, y); }
   function items() {
     return indice().map(function (c) { var i = c.i; return { id: i.id, nombre: i.nombre, orden: c.us ? 0 : 1, sub: i.unidad + (i.categoria ? ' · ' + i.categoria : '') + (c.us ? ' · en vuestros platos' : ''), iconos: i.alergenos.length ? X.iconosDe(i.alergenos, 'p') : '' }; });
@@ -373,9 +378,9 @@
   function guardar() {
     var r = R.lista[R.k], e = revisa(r);
     if (e) { error(e); var f = document.querySelector('.rec-l.falta'); if (f && /^Falta revisar/.test(e)) f.scrollIntoView({ block: 'center' }); return; }
-    var suma = {}, orden = [], fueraL = [], p2 = pares(), cambia = false;
+    var suma = {}, orden = [], p2 = pares(), cambia = false;
     r.lineas.forEach(function (l) {
-      if (!dentro(l, r)) { fueraL.push(l.nombre || l.orig); return; }
+      if (!dentro(l, r)) return;
       var v = porAdulto(l, r).v;
       if (suma[l.ing] == null) { suma[l.ing] = 0; orden.push(l.ing); }
       suma[l.ing] += v;
@@ -385,8 +390,7 @@
       }
     });
     var notas = ['Receta para ' + r.adultos + (r.origen ? ' · ' + r.origen : '')]; if (!r.adultos) notas = r.origen ? [r.origen] : [];
-    if (fueraL.length) notas.push('Sin contar: ' + fueraL.join(', ').toLowerCase());
-    var p = X.Datos.poner('platos', { nombre: r.nombre.trim(), tipo: r.tipo, familia: r.familia, estado: 'pendiente', comentario: '', notas: notas.join('. '), margen: null,
+    var p = X.Datos.poner('platos', { nombre: r.nombre.trim(), tipo: r.tipo, familia: r.familia, estado: 'pendiente', comentario: '', notas: notas.join('. '), condimentos: conds(r).trim(), pasos: X.limpiaPasos(r.pasos), margen: null,
       ingredientes: orden.map(function (id) { return { ing: id, cant: Math.round(suma[id] * 100) / 100 }; }) });
     if (cambia) { var ks = Object.keys(p2); while (ks.length > 600) delete p2[ks.shift()]; X.Datos.ponerAjuste('meta.recetas.pares', p2); }
     X.toast('Plato creado · pendiente de aprobar'); r.hecha = p.id;
@@ -395,26 +399,26 @@
   }
 
   // ---------- Excel ----------
-  var COLS = ['Plato', 'Tipo', 'Familia', 'Para (adultos)', 'Ingrediente', 'Cantidad', 'Unidad'];
+  var COLS = ['Plato', 'Tipo', 'Familia', 'Para (adultos)', 'Ingrediente', 'Cantidad', 'Unidad', 'Condimentos', 'Pasos'];
   function plantilla() {
     X.cargarXLSX(function () {
-      var L = window.XLSX, wb = L.utils.book_new(), ws = L.utils.aoa_to_sheet([COLS, ['Arroz con pollo (ejemplo: bórralo)', 'Segundo', 'Arroz', 4, 'Arroz', 320, 'g'], ['', '', '', '', 'Pollo troceado', 600, 'g'], ['', '', '', '', 'Cebolla', 1, 'ud']]);
-      ws['!cols'] = [34, 12, 18, 14, 30, 10, 12].map(function (w) { return { wch: w }; }); L.utils.book_append_sheet(wb, ws, 'Recetas');
-      var wa = L.utils.aoa_to_sheet([['Cómo rellenar'], ['Una fila por ingrediente. El nombre del plato, solo en la primera fila de cada receta.'], ['«Para (adultos)» es para cuántos adultos son las cantidades escritas: la app las divide.'], ['Unidad: g, kg, ml, l, ud, cucharada, taza, lata…'], ['Tipo: ' + X.TIPOS.map(function (t) { return t.nombre; }).join(', ')], ['Familia: ' + X.familias().map(function (f) { return f.nombre; }).join(', ')], ['No hace falta poner sal, aceite ni especias, salvo que lleven alérgenos.']]);
+      var L = window.XLSX, wb = L.utils.book_new(), ws = L.utils.aoa_to_sheet([COLS, ['Arroz con pollo (ejemplo: bórralo)', 'Segundo', 'Arroz', 4, 'Arroz', 320, 'g', 'Sal, aceite de oliva', 'Dorar el pollo.\nSofreír la cebolla.\nAñadir el arroz y el caldo; cocer 18 minutos.'], ['', '', '', '', 'Pollo troceado', 600, 'g'], ['', '', '', '', 'Cebolla', 1, 'ud']]);
+      ws['!cols'] = [34, 12, 18, 14, 30, 10, 12, 30, 60].map(function (w) { return { wch: w }; }); L.utils.book_append_sheet(wb, ws, 'Recetas');
+      var wa = L.utils.aoa_to_sheet([['Cómo rellenar'], ['Una fila por ingrediente. El nombre del plato, solo en la primera fila de cada receta.'], ['«Para (adultos)» es para cuántos adultos son las cantidades escritas: la app las divide.'], ['Unidad: g, kg, ml, l, ud, cucharada, taza, lata…'], ['Tipo: ' + X.TIPOS.map(function (t) { return t.nombre; }).join(', ')], ['Familia: ' + X.familias().map(function (f) { return f.nombre; }).join(', ')], ['Condimentos y Pasos: opcionales, en la primera fila de cada receta. Los pasos, uno por línea dentro de la celda (Alt + Intro).'], ['No hace falta poner sal, aceite ni especias, salvo que lleven alérgenos.']]);
       wa['!cols'] = [{ wch: 100 }]; L.utils.book_append_sheet(wb, wa, 'Cómo rellenar');
       L.writeFile(wb, 'Plantilla_recetas.xlsx');
     });
   }
   function leerFilas(filas) {
     var c = {}, ini = -1;
-    filas.some(function (f, k) { var n = f.map(function (x) { return norm(x); }); if (n.indexOf('ingrediente') < 0) return false; ini = k; n.forEach(function (t, j) { if (/^plato|^receta/.test(t)) c.p = j; else if (/^tipo/.test(t)) c.t = j; else if (/^familia/.test(t)) c.f = j; else if (/^para|adultos|personas|raciones/.test(t)) c.a = j; else if (/^ingrediente/.test(t)) c.i = j; else if (/^cantidad/.test(t)) c.c = j; else if (/^unidad/.test(t)) c.u = j; }); return true; });
+    filas.some(function (f, k) { var n = f.map(function (x) { return norm(x); }); if (n.indexOf('ingrediente') < 0) return false; ini = k; n.forEach(function (t, j) { if (/^condimento/.test(t)) c.o = j; else if (/^pasos|^como se hace|^elaboracion/.test(t)) c.s = j; else if (/^plato|^receta/.test(t)) c.p = j; else if (/^tipo/.test(t)) c.t = j; else if (/^familia/.test(t)) c.f = j; else if (/^para|adultos|personas|raciones/.test(t)) c.a = j; else if (/^ingrediente/.test(t)) c.i = j; else if (/^cantidad/.test(t)) c.c = j; else if (/^unidad/.test(t)) c.u = j; }); return true; });
     if (ini < 0 || c.p == null) throw new Error('Faltan las columnas «Plato» e «Ingrediente». Usa la plantilla.');
     var rs = [], act = null, v = function (f, k) { return c[k] == null ? '' : String(f[c[k]] == null ? '' : f[c[k]]).trim(); };
     filas.slice(ini + 1).forEach(function (f) {
       var p = v(f, 'p'), ing = v(f, 'i'); if (!p && !ing) return;
       if (p && (!act || norm(p) !== norm(act.nombre))) {
         var ti = norm(v(f, 't')), fa = norm(v(f, 'f'));
-        act = { nombre: p, tipo: (X.TIPOS.filter(function (t) { return norm(t.nombre) === ti || t.id === ti; })[0] || { id: 'segundo' }).id, familia: (X.familias().filter(function (t) { return norm(t.nombre) === fa || t.id === fa; })[0] || { id: '' }).id, adultos: parseInt(v(f, 'a'), 10) || null, lineas: [], saltadas: [] };
+        act = { nombre: p, tipo: (X.TIPOS.filter(function (t) { return norm(t.nombre) === ti || t.id === ti; })[0] || { id: 'segundo' }).id, familia: (X.familias().filter(function (t) { return norm(t.nombre) === fa || t.id === fa; })[0] || { id: '' }).id, adultos: parseInt(v(f, 'a'), 10) || null, pasos: v(f, 's'), condimentos: v(f, 'o') || null, lineas: [], saltadas: [] };
         rs.push(act);
       }
       if (!act || !ing) return;
