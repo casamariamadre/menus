@@ -510,6 +510,7 @@
     }
     D.remoto.servidor = res.servidor || D.remoto.servidor;
     D.remoto.horarios = res.horarios || D.remoto.horarios || {};
+    D.remoto.qr = res.qr || '';                  // 0.11.0: clave del QR del comedor (puente A2.9)
     if (Array.isArray(res.personas)) D.remoto.personas = res.personas.map(function (p) { return { id: p.id, nombre: p.nombre, papel: p.papel, activa: p.activa !== false }; });
     D.remoto.entorno = res.entorno || D.remoto.entorno || '';
     if (res.persona && sesion) {
@@ -1052,6 +1053,10 @@
     enviarAhora: function () { return enviar(); },
     /** 0.10.0: el puente lee los ingredientes de una página ({ url }) o el texto de una foto ({ foto }). No guarda nada. */
     leerReceta: function (datos) { return pedir('receta', datos).catch(function (e) { if (e && e.codigo === 'SESION') tratarError(e); throw e; }); },
+    /** 0.11.0: valoraciones del comedor. No se guardan en el aparato. */
+    claveQr: function () { return (D && D.remoto && D.remoto.qr) || ''; },
+    opiniones: function () { return pedir('opiniones', {}).catch(function (e) { if (e && e.codigo === 'SESION') tratarError(e); throw e; }); },
+    opinionBorrar: function (id) { return pedir('opinionBorrar', { id: id }).catch(function (e) { if (e && e.codigo === 'SESION') tratarError(e); throw e; }); },
     /** Datos que este móvil tenía antes de la hoja (o null): { paquete, resumen: { ingredientes, platos, menus, creado } }. */
     datosAnteriores: function () {
       try {

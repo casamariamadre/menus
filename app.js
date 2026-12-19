@@ -1028,6 +1028,7 @@
       if ((r === 'evento' || r === 'servicio') && a) { var eR = r === 'evento' ? a : (servicio(a) || {}).evento; if (eR) { location.replace('#/hoja/' + encodeURIComponent(eR)); return; } }
       location.replace('#/turnos'); return;
     }
+    if (r === 'valoraciones' && !veOpiniones()) { location.replace('#/panel'); return; }   // 0.11.0
     if (r === 'ingredientes-tabla') { location.replace('#/ingredientes'); return; }   // 0.10.1: la tabla de ingredientes se quitó
     if (!a && ['panel', 'eventos', 'turnos', 'platos', 'compras'].indexOf(r) >= 0) estado.masAb = '';   // 0.9.4: «Más» se abre siempre plegado
     anotarNav();
@@ -1045,6 +1046,7 @@
         case 'cartel': marcarMenu('eventos'); vCartel(a); break;
         case 'hoja': marcarMenu('eventos'); vHojaCocina(a); break;
         case 'precios': marcarMenu('compras'); vPrecios(); break;
+        case 'valoraciones': marcarMenu('panel'); vOpiniones(); break;
         case 'ingredientes-familias': marcarMenu('compras'); vFamIng(); break;
         case 'compra-imprimir': marcarMenu('compras'); vCompraImprimir(a); break;
         case 'platos': marcarMenu('platos'); if (!regreso && ['platos', 'plato', 'plato-editar'].indexOf(estado.rutaAnt) < 0) estado.arbolPlatos = {}; vPlatos(); break;
@@ -2961,6 +2963,7 @@
         '<label class="campo"><span>Tamaño de letra: <b id="kEscTxt">' + k.escala + '%</b></span><input type="range" min="80" max="125" step="5" id="kEsc" value="' + k.escala + '" style="width:100%"></label></div>' +
         '<label class="check"><input type="checkbox" id="kMod" ' + (k.mostrarModalidad ? 'checked' : '') + '> Mostrar la modalidad (Ligero, Con carne…)</label>' +
         '<label class="campo"><span>Leyenda de alérgenos</span><select class="entrada" id="kLey"><option value="todos"' + (k.leyenda === 'todos' ? ' selected' : '') + '>Completa (los 14)</option><option value="usados"' + (k.leyenda === 'usados' ? ' selected' : '') + '>Solo los que aparecen en el menú</option></select></label>' +
+        (window.CONFIG.QR_OPINIONES ? '<label class="check"><input type="checkbox" id="kQr" ' + (k.qr !== false ? 'checked' : '') + '> Poner el QR para valorar la comida</label>' : '') +
         '<label class="check"><input type="checkbox" id="kNotas" ' + (estado.verNotasVacias !== false ? 'checked' : '') + '> Ver los huecos para notas por servicio («Cena fría»…)</label>' +
         '<div class="fila-btns"><button class="btn borde" onclick="A.restaurarCartel(\'' + jsq(eid) + '\')">Volver todo al original</button>' +
         '<button class="btn borde" onclick="A.cartelPorDefecto(\'' + jsq(eid) + '\')">Guardar como formato por defecto</button></div></div>';
@@ -3019,7 +3022,7 @@
     var sub = e.grupo + ' · ' + (e.entrada === e.salida ? cap(fechaLarga(e.entrada)) : 'del ' + fechaD(e.entrada).getDate() + (e.entrada.slice(5, 7) !== e.salida.slice(5, 7) ? ' de ' + MESES[fechaD(e.entrada).getMonth()] : '') + ' al ' + fechaD(e.salida).getDate() + ' de ' + MESES[fechaD(e.salida).getMonth()]);
     return '<div class="a4-contenido" id="a4c">' +
       '<header class="k-cab"><img class="k-logo" src="icons/logo-casa-maria-madre.png" alt="Casa de Espiritualidad María Madre · Guadalajara">' +
-      txt('titulo', 'Menú', 'k-titulo', 'h1') + txt('subtitulo', sub, 'k-sub', 'p') + '</header>' +
+      txt('titulo', 'Menú', 'k-titulo', 'h1') + txt('subtitulo', sub, 'k-sub', 'p') + qrCartel(e.id, k) + '</header>' +
       '<div class="k-cuerpo">' + cuerpo + '</div>' +
       '<footer class="k-pie"><div class="k-ley-t">Alérgenos</div><div class="k-leyenda">' + leyenda + '</div>' +
       txt('aviso', d.aviso, 'k-aviso', 'p') +
@@ -3047,6 +3050,7 @@
     $('#kEsc').oninput = function () { k.escala = +this.value; $('#kEscTxt').textContent = k.escala + '%'; $('#a4').style.setProperty('--k-esc', k.escala / 100); ajustarCartel(); };
     $('#kEsc').onchange = function () { k = Datos.poner('carteles', k); };
     $('#kMod').onchange = function () { k.mostrarModalidad = this.checked; k = Datos.poner('carteles', k); render(); };
+    if ($('#kQr')) $('#kQr').onchange = function () { k.qr = this.checked; k = Datos.poner('carteles', k); render(); };
     $('#kLey').onchange = function () { k.leyenda = this.value; k = Datos.poner('carteles', k); render(); };
     $('#kNotas').onchange = function () { estado.verNotasVacias = this.checked; render(); };
   }
@@ -5211,8 +5215,104 @@
       '<div class="fila"><span class="izq">Cantidad cambiada a mano</span><span class="der">' + ajust.length + '</span></div>' +
       (ajust.length ? '<p class="sub peq">Últimos ajustes: ' + esc(ajust.slice(-5).map(function (c) { var i = ingrediente(c.ing); return (i ? i.nombre : '¿?') + ' → ' + c.ajuste; }).join(' · ')) + '. Sirven para afinar las cantidades por persona.</p>' : '') + '</div>';
 
-    html += '<div class="kpis prox">' + kpi('Coste por ración', '—', 'Próximamente: faltan precios') + kpi('Valoraciones', '—', 'Fase 2: QR del comedor') + '</div>';
+    var cr = costeRaciones(servs); estado.costeRac = cr;
+    html += '<div class="kpis">' + kpiBtn('Coste por ración', cr.n ? euros(cr.coste) : '—', cr.n ? (cr.n < cr.tot ? cr.n + ' de ' + plural(cr.tot, 'servicio', 'servicios') + ' con todos los precios' : 'Todos los servicios con precio') : cr.tot ? (cr.faltan.length ? 'Faltan precios: ' + plural(cr.faltan.length, 'ingrediente', 'ingredientes') : 'Platos sin ingredientes') : 'Sin menús en este periodo', 'A.verCosteRac()') +
+      (veOpiniones() ? kpiBtn('Valoraciones', '<span id="kOpiV">…</span>', '<span id="kOpiS">Leyendo</span>', "A.ir('/valoraciones')", true) : '') + '</div>';
     pintar(html);
+    if (veOpiniones()) cargarOpi(function () {
+      var v = $('#kOpiV'); if (!v) return;
+      var r = resumenOpi(opiDe(per)); v.textContent = estado.opi ? (r.n ? Math.round(r.c[3] / r.n * 100) + ' %' : '—') : '—';
+      $('#kOpiS').textContent = estado.opi ? (r.n ? 'les ha gustado · ' + plural(r.n, 'respuesta', 'respuestas') : 'Aún sin respuestas') : 'No se han podido leer';
+    });
+  }
+
+  // =====================================================================
+  // COSTE POR RACIÓN Y VALORACIONES (0.11.0)
+  // =====================================================================
+  function kpiBtn(t, v, sub, acc, subHtml) { return '<button type="button" class="kpi kpi-b" onclick="' + acc + '"><span class="kpi-t">' + esc(t) + ' ›</span><span class="kpi-v">' + v + '</span><span class="kpi-s">' + (subHtml ? sub : esc(sub)) + '</span></button>'; }
+  /** Media por ración de adulto, contando solo los servicios cuyos platos tienen todos los precios (con los precios de hoy). */
+  function costeRaciones(servs) {
+    var suma = 0, rac = 0, n = 0, tot = 0, falta = {};
+    servs.forEach(function (s) {
+      var v = vistaServicio(s); if (!v.filas.length) return; tot++;
+      var c = 0, bien = true;
+      v.filas.forEach(function (x) {
+        var p = plato(x.id), cp = p ? costePlato(p) : null;
+        if (!cp || !cp.n || cp.faltan) bien = false; else c += cp.coste;
+        (p && p.ingredientes || []).forEach(function (y) { if (costeProp(ingrediente(y.ing), 1) == null) falta[y.ing] = (falta[y.ing] || 0) + 1; });
+      });
+      var k = Number(v.raciones) || 0; if (bien && k > 0) { suma += c * k; rac += k; n++; }
+    });
+    return { coste: rac ? suma / rac : 0, n: n, tot: tot, faltan: Object.keys(falta).map(function (id) { return { id: id, n: falta[id] }; }).sort(function (a, b) { return b.n - a.n; }) };
+  }
+  var accionesOpi = {
+  verCosteRac: function () {
+    var cr = estado.costeRac || { faltan: [], n: 0, tot: 0 };
+    var l = cr.faltan.map(function (x) { var i = ingrediente(x.id); return i ? '<div class="fila toca" onclick="A.cerrar();A.ir(\'/ingrediente/' + jsq(x.id) + '\')"><span class="izq">' + esc(i.nombre) + '</span><span class="sub">en ' + plural(x.n, 'plato servido', 'platos servidos') + '</span></div>' : ''; }).join('');
+    modal('Coste por ración', '<p>' + (cr.n ? '<b>' + euros(cr.coste) + '</b> de media por adulto en cada comida o cena.' : 'Todavía no se puede calcular.') + ' Cuenta ' + cr.n + ' de ' + plural(cr.tot, 'servicio', 'servicios') + ' del periodo: solo los que tienen el precio de todos sus ingredientes.</p>' +
+      '<p class="sub peq">Con los precios de hoy y las cantidades de las recetas. No incluye lo que no está en los platos (pan, bebida, café), el desayuno ni el margen de compra.</p>' +
+      (l ? '<h3>Ingredientes sin precio · ' + cr.faltan.length + '</h3><p class="sub peq">Hace falta el precio y cuánto trae el envase. Primero, los que más se sirven.</p><div class="tarjeta fina">' + l + '</div>' : '') + '<button class="btn ancho" onclick="A.cerrar()">Cerrar</button>');
+  },
+  opiRecargar: function () { estado.opi = null; render(); },
+  opiQuitar: function (id) {
+    confirmar('Se quita el comentario y no se puede recuperar. La valoración sigue contando.', 'Quitar', function () {
+      Datos.opinionBorrar(id).then(function () { (estado.opi ? estado.opi.l : []).forEach(function (o) { if (o.id === id) o.comentario = ''; }); render(); toast('Comentario quitado'); }, function (e) { toast(e.message || 'No se ha podido quitar'); });
+    }, true);
+  }
+  };
+
+  function veOpiniones() { return !!window.CONFIG.QR_OPINIONES && HOJA && esGestoraTurnos(); }
+  function cargarOpi(fn, vale) {   // vale: cuánto se aprovecha lo ya leído (ms)
+    if (estado.opi && Date.now() - estado.opi.t < (vale || 120000)) { fn(); return; }
+    Datos.opiniones().then(function (l) { estado.opi = { t: Date.now(), l: l || [] }; fn(); }, function () { fn(true); });
+  }
+  function opiDe(per) { return (estado.opi ? estado.opi.l : []).filter(function (o) { return o.fecha >= per.desde && o.fecha <= per.hasta; }); }
+  function resumenOpi(l) { var r = { n: l.length, c: { 1: 0, 2: 0, 3: 0 }, poca: 0, bien: 0, mucha: 0 }; l.forEach(function (o) { r.c[o.nota] = (r.c[o.nota] || 0) + 1; if (o.cantidad) r[o.cantidad]++; }); return r; }
+  function carasOpi(r) { return '<span class="opi-caras"><span title="Les ha gustado">😊 ' + r.c[3] + '</span><span title="Normal">😐 ' + r.c[2] + '</span><span title="No les ha gustado">🙁 ' + r.c[1] + '</span></span>'; }
+  /** Las comidas o cenas a las que se refiere una valoración (con dos grupos a la vez y sin saber cuál, todas). */
+  function servsOpi(o) {
+    var l = serviciosVivos().filter(function (s) { return s.fecha === o.fecha && s.turno === o.turno && (!o.evento || s.evento === o.evento); }), v = {};
+    return l.map(servComun).filter(function (s) { if (v[s.id]) return false; v[s.id] = 1; return true; });
+  }
+  function vOpiniones() {
+    titulo('Valoraciones', '/panel');
+    var per = periodoActual();
+    pintar('<div class="vacio">Leyendo las valoraciones…</div>');
+    cargarOpi(function (mal) {
+      if (rutaActual() !== '/valoraciones') return;
+      if (mal && !estado.opi) { pintar('<div class="vacio">No se han podido leer. Comprueba la conexión.</div><button class="btn" onclick="A.opiRecargar()">Probar otra vez</button>'); return; }
+      var l = opiDe(per), r = resumenOpi(l);
+      var html = '<div class="btns-arriba"><button class="btn borde" onclick="A.opiRecargar()">Actualizar</button></div><p class="sub">' + esc(per.txt) + ' (el periodo se cambia en el Panel). Son anónimas: llegan del QR del cartel.</p>';
+      if (!l.length) { pintar(html + '<div class="vacio">Aún no hay valoraciones en este periodo.</div>'); return; }
+      html += '<div class="kpis">' + kpi('Respuestas', r.n) + kpi('Les ha gustado', Math.round(r.c[3] / r.n * 100) + ' %', r.c[3] + ' de ' + r.n) + kpi('Cantidad', r.poca + r.bien + r.mucha ? r.bien + ' bien' : '—', 'poca: ' + r.poca + ' · mucha: ' + r.mucha) + '</div>';
+      var grupos = {}, orden = [], pl = {};
+      l.forEach(function (o) { var k = o.fecha + '|' + (o.turno === 'cena' ? 2 : 1) + '|' + o.evento; if (!grupos[k]) { grupos[k] = []; orden.push(k); } grupos[k].push(o); });
+      orden.sort().reverse();
+      var lista = orden.map(function (k) {
+        var g = grupos[k], o = g[0], rg = resumenOpi(g), ss = servsOpi(o), e = evento(o.evento), nombres = [];
+        ss.forEach(function (s) { vistaServicio(s).filas.forEach(function (x) { if (nombres.indexOf(x.nombre) < 0) nombres.push(x.nombre); if (ss.length === 1) { var q = pl[x.id] = pl[x.id] || { nombre: x.nombre, l: [], v: 0 }; q.v++; q.l = q.l.concat(g); } }); });
+        var com = g.filter(function (x) { return x.comentario; });
+        return '<details class="tarjeta fina opi-serv"><summary><span><b>' + esc(cap(fechaCorta(o.fecha)) + ' · ' + turnoN(o.turno)) + '</b><span class="sub peq">' + esc((e ? nombreEv(eventoU(o.evento)) : 'Varios grupos') + (com.length ? ' · ' + plural(com.length, 'comentario', 'comentarios') : '')) + '</span></span>' + carasOpi(rg) + '</summary>' +
+          '<p class="sub peq">' + esc(nombres.join(' · ') || 'Sin menú anotado') + '</p><p class="sub peq">Cantidad: poca ' + rg.poca + ' · bien ' + rg.bien + ' · mucha ' + rg.mucha + '</p>' +
+          com.map(function (x) { return '<div class="opi-com"><span>' + ({ 1: '🙁', 2: '😐', 3: '😊' })[x.nota] + ' ' + esc(x.comentario) + '</span><button class="enlace" onclick="A.opiQuitar(\'' + jsq(x.id) + '\')">Quitar</button></div>'; }).join('') + '</details>';
+      }).join('');
+      html += '<h3>Por comida</h3>' + lista;
+      var lp = Object.keys(pl).map(function (id) { var x = pl[id]; x.id = id; x.r = resumenOpi(x.l); x.p = x.r.c[3] / x.r.n; return x; }).sort(function (a, b) { return b.p - a.p || b.r.n - a.r.n; });
+      if (lp.length) html += '<h3>Por plato</h3><p class="sub peq">Se valora la comida entera: cada plato lleva la nota de las comidas en las que salió. Con pocas comidas, orienta poco.</p><div class="tarjeta fina">' + lp.map(function (x) { return '<div class="fila toca" onclick="A.ir(\'/plato/' + jsq(x.id) + '\')"><span class="izq">' + esc(x.nombre) + ' <span class="sub peq">' + plural(x.v, 'vez', 'veces') + '</span></span>' + carasOpi(x.r) + '</div>'; }).join('') + '</div>';
+      pintar(html);
+    }, 15000);
+  }
+  /** Dibujo del QR del cartel. La librería (qr.js) se carga solo al ver un cartel. */
+  function conQr(k) { return !!window.CONFIG.QR_OPINIONES && HOJA && !!Datos.claveQr() && k.qr !== false; }
+  function urlQr(eid) { return new URL('opina.html', location.href.split('#')[0]).href + '#' + Datos.claveQr() + '.' + eid; }
+  function qrCartel(eid, k) {
+    if (!conQr(k)) return '';
+    if (!window.qrMatriz) {
+      if (!$('#scQr')) { var sc = document.createElement('script'); sc.id = 'scQr'; sc.src = 'qr.js'; sc.onload = function () { if (/^#\/cartel/.test(location.hash)) render(); }; sc.onerror = function () { sc.remove(); }; document.head.appendChild(sc); }
+      return '';
+    }
+    var q = window.qrMatriz(urlQr(eid)), n = q.length, d = ''; q.forEach(function (l, f) { l.forEach(function (b, c) { if (b) d += 'M' + (c + 4) + ' ' + (f + 4) + 'h1v1h-1z'; }); });
+    return '<div class="k-qr"><svg viewBox="0 0 ' + (n + 8) + ' ' + (n + 8) + '" shape-rendering="crispEdges" role="img" aria-label="Código QR para valorar la comida"><path d="' + d + '"/></svg><b>¿Qué tal la comida?</b><small>Escanéalo. Es anónimo.</small></div>';
   }
 
   // =====================================================================
@@ -7346,6 +7446,7 @@
   };
   Object.keys(accionesTurnos).forEach(function (k) { window.A[k] = accionesTurnos[k]; });
   Object.keys(accionesAlTabla).forEach(function (k) { window.A[k] = accionesAlTabla[k]; });
+  Object.keys(accionesOpi).forEach(function (k) { window.A[k] = accionesOpi[k]; });
   Object.keys(accionesAlLatente).forEach(function (k) { window.A[k] = accionesAlLatente[k]; });
   Object.keys(accionesFamIng).forEach(function (k) { window.A[k] = accionesFamIng[k]; });
   Object.keys(accionesUnion).forEach(function (k) { window.A[k] = accionesUnion[k]; });

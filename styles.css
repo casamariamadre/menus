@@ -911,3 +911,19 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
 .rec-nota { display: block; font-size: 13px; color: var(--texto-2); margin-top: 4px; }
 .rec-nota.rojo { color: #9A2A12; font-weight: 600; }
 .entrada.rec-p { display: inline-block; width: 76px; min-height: 34px; padding: 4px 8px; text-align: right; }
+
+/* 0.11.0: coste por ración, valoraciones y QR del cartel */
+.kpi-b { border: 0; font: inherit; cursor: pointer; width: 100%; }
+.kpi-b:focus-visible { outline: 2px solid var(--pri); outline-offset: 2px; }
+.opi-serv summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; min-height: 40px; }
+.opi-serv summary::-webkit-details-marker { display: none; }
+.opi-serv summary .sub { display: block; }
+.opi-caras { display: inline-flex; gap: 10px; white-space: nowrap; font-size: 15px; }
+.opi-com { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 8px 0; border-top: 1px solid var(--linea); overflow-wrap: anywhere; }
+.opi-com .enlace { flex: none; }
+.k-cab { position: relative; }
+.k-cab:has(.k-qr) .k-sub, .k-cab:has(.k-qr) .k-titulo { max-width: calc(100% - 250px); }
+.k-qr { position: absolute; right: 0; top: 0; width: 116px; display: flex; flex-direction: column; align-items: center; line-height: 1.2; color: #24201C; }
+.k-qr svg { width: 104px; height: 104px; background: #fff; }
+.k-qr path { fill: #000; }
+.k-qr b { font-size: 11.5px; } .k-qr small { font-size: 10.5px; color: #3A332E; }

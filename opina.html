@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#85200C">
+<title>¿Qué tal la comida? · Casa María Madre</title>
+<link rel="icon" href="icons/favicon.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#F3EEE7;color:#2B2420;font:18px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:480px;margin:0 auto;padding:20px 16px 40px}
+.logo{display:block;width:230px;max-width:70%;margin:4px auto 14px}
+h1{font:700 28px/1.15 Georgia,"Times New Roman",serif;text-align:center;margin:0 0 4px}
+fieldset{border:0;margin:0 0 16px;padding:16px;background:#fff;border-radius:14px}
+legend{float:left;width:100%;font-weight:700;margin-bottom:10px;padding:0}
+legend+*{clear:both}
+.op{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.op label{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:56px;padding:10px 4px;border:2px solid #DDD2C5;border-radius:12px;text-align:center;font-size:16px;line-height:1.2;cursor:pointer}
+.op input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.op label:has(input:checked){border-color:#85200C;background:#F8E9E4;font-weight:700}
+.op label:has(input:focus-visible){outline:3px solid #85200C;outline-offset:2px}
+.op .c{font-size:42px;line-height:1.1}
+textarea{width:100%;min-height:84px;font:inherit;padding:10px;border:2px solid #DDD2C5;border-radius:12px;resize:vertical}
+textarea:focus{outline:3px solid #85200C;outline-offset:1px}
+.n{font-size:15px;color:#5A504A;margin:8px 0 0}
+button{width:100%;min-height:54px;border:0;border-radius:12px;background:#85200C;color:#fff;font:700 18px system-ui,sans-serif;cursor:pointer}
+button:disabled{opacity:.6}
+#err{color:#A3150B;font-weight:600;margin:0 0 12px}
+#fin{text-align:center;background:#fff;border-radius:14px;padding:30px 16px}
+#fin p{margin:8px 0}
+#otra{background:none;color:#85200C;text-decoration:underline;margin-top:6px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<img class="logo" src="icons/logo-casa-maria-madre.png" alt="Casa de Espiritualidad María Madre">
+<form id="f" hidden novalidate>
+<h1>¿Qué tal la comida?</h1>
+<p class="n" style="text-align:center;margin:0 0 16px">Tres toques. Es anónimo.</p>
+<fieldset><legend>¿Cuál quieres valorar?</legend><div class="op" id="cual"></div></fieldset>
+<fieldset><legend>¿Te ha gustado?</legend><div class="op">
+<label><input type="radio" name="nota" value="3"><span class="c" aria-hidden="true">😊</span>Sí</label>
+<label><input type="radio" name="nota" value="2"><span class="c" aria-hidden="true">😐</span>Normal</label>
+<label><input type="radio" name="nota" value="1"><span class="c" aria-hidden="true">🙁</span>No</label></div></fieldset>
+<fieldset><legend>¿La cantidad?</legend><div class="op">
+<label><input type="radio" name="cantidad" value="poca">Poca</label>
+<label><input type="radio" name="cantidad" value="bien">Bien</label>
+<label><input type="radio" name="cantidad" value="mucha">Mucha</label></div></fieldset>
+<fieldset><legend><label for="com">¿Algo más? (si quieres)</label></legend>
+<textarea id="com" maxlength="300"></textarea>
+<p class="n">No escribas nombres ni datos de salud. Si tienes una alergia, díselo a cocina en persona: esto no se lee al momento.</p></fieldset>
+<p id="err" role="alert" hidden></p>
+<button id="ok" type="submit">Enviar</button>
+</form>
+<div id="fin" role="status" hidden><h1 id="finT"></h1><p id="finP"></p><button id="otra" type="button">Valorar otra comida</button></div>
+</main>
+<script src="config.js"></script>
+<script>
+(function () {
+  var C = window.CONFIG || {}, h = /^#([A-Za-z0-9]{6,20})\.([\w-]{1,60})$/.exec(location.hash), K = (C.PREFIJO || 'mm-menus-') + 'opina';
+  var $ = function (id) { return document.getElementById(id); }, f = $('f');
+  function fin(t, p, otra) { f.hidden = true; $('fin').hidden = false; $('finT').textContent = t; $('finP').textContent = p; $('otra').hidden = !otra; window.scrollTo(0, 0); }
+  if (!h || !C.API_URL || !C.QR_OPINIONES) { fin('Este enlace no funciona', 'Escanea otra vez el QR del cartel del comedor.', false); return; }
+  // lo que este móvil ya ha valorado: solo aquí, para no repetir (no se envía)
+  function hechas() { try { return JSON.parse(localStorage.getItem(K)) || {}; } catch (e) { return {}; } }
+  function apunta(k) { try { var o = hechas(), v = {}; Object.keys(o).sort().slice(-10).forEach(function (x) { v[x] = 1; }); v[k] = 1; localStorage.setItem(K, JSON.stringify(v)); } catch (e) { /* sin memoria: no pasa nada */ } }
+  var ahora = {}; new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).forEach(function (p) { ahora[p.type] = p.value; });
+  function dia(n) { return new Date(Date.UTC(+ahora.year, ahora.month - 1, +ahora.day + n)).toISOString().slice(0, 10); }
+  var hm = ahora.hour + ':' + ahora.minute, l = [];
+  if (hm >= '20:30') l.push([dia(0), 'cena', 'Cena de hoy']);
+  if (hm >= '13:30') l.push([dia(0), 'comida', 'Comida de hoy']);
+  l.push([dia(-1), 'cena', 'Cena de ayer'], [dia(-1), 'comida', 'Comida de ayer']);
+  l = l.slice(0, 3).map(function (x) { return { f: x[0], t: x[1], n: x[2], k: x[0] + '|' + x[1] }; });
+  var id = '';
+  function pinta() {
+    var ya = hechas(), libres = l.filter(function (x) { return !ya[x.k]; });
+    if (!libres.length) { fin('¡Gracias!', 'Ya has valorado las últimas comidas.', false); return; }
+    id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'o-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+    f.reset(); $('err').hidden = true; $('ok').disabled = false; $('ok').textContent = 'Enviar';
+    $('cual').innerHTML = libres.map(function (x, i) { return '<label><input type="radio" name="cual" value="' + x.k + '"' + (i ? '' : ' checked') + '>' + x.n + '</label>'; }).join('');
+    $('fin').hidden = true; f.hidden = false; window.scrollTo(0, 0);
+  }
+  function err(t) { $('err').textContent = t; $('err').hidden = false; $('ok').disabled = false; $('ok').textContent = 'Enviar'; }
+  function marcado(n) { var e = f.querySelector('input[name=' + n + ']:checked'); return e ? e.value : ''; }
+  function manda(d, n) {
+    return fetch(C.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ accion: 'opinar', datos: d }), redirect: 'follow' }).then(function (r) { return r.json(); }).then(function (j) {
+      if (j && !j.ok && j.codigo === 'OCUPADO' && n < 3) return new Promise(function (s) { setTimeout(s, 1500 + Math.random() * 3000); }).then(function () { return manda(d, n + 1); });
+      return j;
+    });
+  }
+  f.onsubmit = function (ev) {
+    ev.preventDefault();
+    var c = marcado('cual').split('|'), nota = marcado('nota');
+    if (!nota) { err('Elige una de las tres caras.'); f.querySelector('input[name=nota]').focus(); return; }
+    $('err').hidden = true; $('ok').disabled = true; $('ok').textContent = 'Enviando…';
+    manda({ clave: h[1], evento: h[2], id: id, fecha: c[0], turno: c[1], nota: Number(nota), cantidad: marcado('cantidad'), comentario: $('com').value }, 0).then(function (j) {
+      if (j && j.ok) { apunta(c.join('|')); fin('¡Gracias!', 'Tu opinión ayuda a la cocina.', l.some(function (x) { return !hechas()[x.k]; })); }
+      else err((j && j.error) || 'No se ha podido enviar. Prueba otra vez.');
+    }).catch(function () { err('No se ha podido enviar. Comprueba la conexión y prueba otra vez.'); });
+  };
+  $('otra').onclick = pinta;
+  pinta();
+})();
+</script>
+</body>
+</html>
