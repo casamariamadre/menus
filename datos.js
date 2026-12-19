@@ -604,7 +604,7 @@
         cola.unshift(c);
       } else if (r.estado === 'conflicto') {
         if (col !== 'eventos' && r.actual) ponerRegistroLocal(col, clonar(r.actual));
-        avisar('aviso', { texto: 'Otra persona había cambiado «' + nombreRegistro(r.actual || c.registro) + '» antes que tú. Se ha dejado su versión; revisa y vuelve a hacer tu cambio si hace falta.' });
+        if (!c.auto) avisar('aviso', { texto: 'Otra persona había cambiado «' + nombreRegistro(r.actual || c.registro) + '» antes que tú. Se ha dejado su versión; revisa y vuelve a hacer tu cambio si hace falta.' });
         cambio = true;
       } else if (r.estado === 'error') {
         var sig = siguienteMio(col, c.id); if (sig) sig.modAnterior = c.modAnterior;   // 0.6.10: el rechazado no llegó a la hoja
@@ -1050,6 +1050,8 @@
       return enviar().then(function () { return leer(); });
     },
     enviarAhora: function () { return enviar(); },
+    /** 0.10.0: el puente lee los ingredientes de una página ({ url }) o el texto de una foto ({ foto }). No guarda nada. */
+    leerReceta: function (datos) { return pedir('receta', datos).catch(function (e) { if (e && e.codigo === 'SESION') tratarError(e); throw e; }); },
     /** Datos que este móvil tenía antes de la hoja (o null): { paquete, resumen: { ingredientes, platos, menus, creado } }. */
     datosAnteriores: function () {
       try {

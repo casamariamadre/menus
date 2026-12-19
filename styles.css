@@ -227,7 +227,7 @@ span.chip-m { display: inline-block; padding: 1px 8px; font-size: 12px; }
   font-family: Georgia, "Times New Roman", serif; position: absolute; left: 0; top: 0; overflow: hidden;
 }
 .a4.dos-hojas { height: auto; min-height: 1123px; }
-.a4-contenido { padding: 44px 60px 40px; box-sizing: border-box; min-height: 1123px; display: flex; flex-direction: column; gap: calc(14px * var(--f)); font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+.a4-contenido { padding: 57px 60px 57px; box-sizing: border-box; min-height: 1123px; display: flex; flex-direction: column; gap: calc(14px * var(--f)); font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
 .k-cab { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-bottom: calc(10px * var(--f)); border-bottom: 1px solid #CFC5B6; text-align: center; }
 .k-logo { width: calc(330px * var(--k-esc)); max-width: 70%; height: auto; }
 .k-titulo { margin: calc(6px * var(--f)) 0 0; font-family: Georgia, "Times New Roman", serif; font-size: calc(42px * var(--f)); line-height: 1.05; font-weight: 700; color: #24201C; }
@@ -268,7 +268,7 @@ span.chip-m { display: inline-block; padding: 1px 8px; font-size: 12px; }
 
 @media print {
   /* 0.6.0: todas las hojas impresas llevan margen en TODAS las páginas y «Página X de Y»; el cartel y la hoja de las hermanas, su propio A4 sin margen. */
-  @page { size: A4 portrait; margin: 12mm 10mm 14mm 10mm;
+  @page { size: A4 portrait; margin: 15mm 12mm 17mm 12mm;
     @bottom-right { content: "Página " counter(page) " de " counter(pages); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 8pt; color: #666; } }
   @page sinmargen { size: A4 portrait; margin: 0; }
   body.modo-cartel, body.modo-hermanas { page: sinmargen; }
@@ -864,3 +864,50 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
 .mas-g summary .izq { flex: 1; min-width: 0; }
 .mas-g summary .etiqueta { flex: none; }
 .mas-g[open] summary { border-bottom: 1px solid var(--linea); margin-bottom: 4px; padding-bottom: 6px; }
+/* 0.9.9: «+ Nueva categoría» y «+ Nueva familia» en la ficha del ingrediente */
+.nueva-op { display: block; margin: -8px 0 12px; padding: 4px 0; }
+/* 0.9.9 · pax, compra y repetidos */
+.pax { display: inline-block; padding: 1px 8px; border-radius: 999px; background: #EEEAE6; color: #3A302B; font-size: 12px; font-weight: 700; white-space: nowrap; vertical-align: 1px; }
+.cambiar-prod { display: block; padding: 4px 0; font-size: 13px; }
+.cambio-prod { color: #8A4B00; }
+.ficha-linea .linea { display: flex; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--linea); }
+.ficha-linea .linea > .sub { flex: 0 0 96px; }
+/* 0.9.9 · impresión: márgenes iguales en todas las hojas y nada suelto al saltar de página */
+@media print {
+  @page cartel { size: A4 portrait; margin: 16mm 16mm 18mm 16mm; @bottom-right { content: "Página " counter(page) " de " counter(pages); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 8pt; color: #666; } }
+  body { orphans: 3; widows: 3; }
+  h1, h2, h3, .dia-titulo, .hc-dia, .sec-prov, .hc-serv-cab { break-after: avoid; page-break-after: avoid; }
+  tr, .hc-serv, .hc-al, .hc-cab, .hc-pie { break-inside: avoid; page-break-inside: avoid; }
+  thead { display: table-header-group; }
+  .hc-pie, .hc-firma { break-before: avoid; page-break-before: avoid; }
+  body.modo-cartel.cartel-varias { page: cartel; }
+  body.cartel-varias .a4, body.cartel-varias .a4-marco { width: auto !important; height: auto !important; min-height: 0 !important; overflow: visible !important; position: static; }
+  body.cartel-varias .a4-contenido { display: block; min-height: 0 !important; padding: 0; }
+  body.cartel-varias .k-cuerpo, body.cartel-varias .k-dia, body.cartel-varias .k-serv { display: block; }
+  body.cartel-varias .k-cab { margin-bottom: 5mm; }
+  body.cartel-varias .k-dia { break-inside: auto; page-break-inside: auto; margin-bottom: 5mm; }
+  body.cartel-varias .k-dia-t { break-after: avoid; page-break-after: avoid; }
+  body.cartel-varias .k-serv { break-inside: avoid; page-break-inside: avoid; }
+  body.cartel-varias .k-dia:last-child { break-after: avoid; page-break-after: avoid; }
+  body.cartel-varias .k-pie { margin-top: 6mm; break-inside: avoid; page-break-inside: avoid; break-before: avoid; page-break-before: avoid; }
+}
+
+/* 0.10.0 · Cartel: varios platos en una línea, con sus iconos detrás */
+.k-linea { flex: 1; min-width: 0; line-height: calc(27px * var(--f)); }
+.k-linea .k-nombre { flex: none; }
+.k-linea .k-iconos { display: inline-flex; flex-wrap: nowrap; vertical-align: middle; margin-left: 4px; }
+.k-nexo { font-size: calc(18px * var(--f)); color: #24201C; white-space: pre-wrap; }
+/* 0.10.0 · Añadir receta */
+.rec-l { padding: 10px 0; border-bottom: 1px solid var(--linea); }
+.rec-l.falta { border-left: 4px solid #E0A030; padding-left: 8px; }
+.rec-orig { font-size: 13px; color: var(--texto-2); margin-bottom: 2px; overflow-wrap: anywhere; }
+.rec-f { display: flex; align-items: center; gap: 6px; }
+.rec-ing { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 8px 0; font: inherit; font-weight: 600; color: var(--texto); cursor: pointer; }
+.rec-cam { font-weight: 400; font-size: 13px; color: var(--pri); text-decoration: underline; }
+.entrada.rec-c { width: 84px; min-height: 40px; padding: 6px 8px; text-align: right; flex: none; }
+.rec-u { width: 26px; flex: none; font-size: 14px; color: var(--texto-2); }
+.rec-av { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; color: #8A5A10; margin-top: 4px; }
+.btn.rec-b { min-height: 36px; padding: 5px 12px; font-size: 14px; width: auto; flex: none; }
+.rec-nota { display: block; font-size: 13px; color: var(--texto-2); margin-top: 4px; }
+.rec-nota.rojo { color: #9A2A12; font-weight: 600; }
+.entrada.rec-p { display: inline-block; width: 76px; min-height: 34px; padding: 4px 8px; text-align: right; }
