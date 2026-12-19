@@ -3960,9 +3960,25 @@
     n.hay = !n.conf && !!(n.masAl.length || n.masTr.length);
     return n;
   }
+  // ---------- 0.9.6 · Fiabilidad de la fuente: etiqueta > web o proveedor > indicios > estimado > solo el nombre ----------
+  var ESTIM = 'estimado sin etiqueta';
+  function fuerzaFuente(t) { t = String(t || ''); return /^(según la web|datos del proveedor|open food facts)/i.test(t) ? 3 : /^indicios/i.test(t) ? 2 : /^estimado/i.test(t) ? 1 : 0; }
+  /** Pone la fuente nueva solo si es igual o mejor; si hay algo estimado de por medio, se sigue diciendo. */
+  function ponFuente(i, nueva) {
+    var a = String(i.alFuente || ''), mejor = fuerzaFuente(nueva) >= fuerzaFuente(a), f = mejor ? nueva : a;
+    if (/estimado sin etiqueta/i.test(a + ' ' + nueva) && !/estimado sin etiqueta/i.test(f)) f += ' + ' + ESTIM;
+    i.alFuente = f;
+  }
+  /** Suma alérgenos y trazas a un ingrediente sin quitar nada; una traza puede subir a «contiene», nunca al revés. Devuelve { al, tr } añadidos. */
+  function sumaAl(i, al, tr) {
+    var a0 = i.alergenos || [], t0 = i.trazas || [];
+    var ma = (al || []).filter(function (a) { return a0.indexOf(a) < 0; }), a1 = a0.concat(ma);
+    var mt = window.CONFIG.TRAZAS ? (tr || []).filter(function (a) { return a1.indexOf(a) < 0 && t0.indexOf(a) < 0; }) : [];
+    return { masAl: ma, masTr: mt, alergenos: ordenAl(a1), trazas: ordenAl(t0.concat(mt).filter(function (a) { return a1.indexOf(a) < 0; })) };
+  }
   function aplicaNota(i, n) {
     if (!n || n.conf || n.sinDatos) return false;
-    i.alFuente = n.fuente; if (!n.hay) return false;
+    ponFuente(i, n.fuente); if (!n.hay) return false;
     i.alergenos = ordenAl((i.alergenos || []).concat(n.masAl));
     if (window.CONFIG.TRAZAS) i.trazas = ordenAl((i.trazas || []).concat(n.masTr).filter(function (a) { return i.alergenos.indexOf(a) < 0; }));
     i.revisar = true; i.revEtiqueta = ''; return n.masAl.length > 0;
@@ -4101,7 +4117,11 @@
     // ---- Proveedores ----
     var provs = proveedoresLista(), provPorN = {}, provPorId = {};
     provs.forEach(function (p) { provPorN[norm(p.nombre)] = p; provPorId[p.id] = p; });
-    var fp = filasHoja(wb, 'proveedores') || [];
+    // 0.9.6: catálogo con alérgenos «estimados sin etiqueta»: de ese archivo solo se suman alérgenos, y nada queda confirmado
+    var esEstim = function (x) { return /estimad[oa]s? sin etiqueta/.test(norm(x['notas']) + ' ' + norm(x['alergenos: estado'])); };
+    var fi = filasHoja(wb, 'ingredientes') || [];
+    res.estim = fi.some(esEstim);
+    var fp = res.estim ? [] : filasHoja(wb, 'proveedores') || [];
     fp.forEach(function (x) {
       var nom = txt(x['nombre']); if (!nom) return;
       var ya = (txt(x['id']) && provPorId[txt(x['id'])]) || provPorN[norm(nom)] || null, d = {}, err = [];
@@ -4125,7 +4145,7 @@
     var cats = categorias(), catsN = cats.map(norm);
     var ings = Datos.lista('ingredientes'), ingPorId = {}, ingPorN = {};
     ings.forEach(function (i) { ingPorId[i.id] = i; ingPorN[norm(i.nombre)] = i; });
-    var fi = filasHoja(wb, 'ingredientes') || [], vistos = {};
+    var vistos = {};
     fi.forEach(function (x) {
       var nom = txt(x['nombre']); if (!nom) return;
       var deProv = 'datos completos' in x;   // 0.9.3: Excel devuelto por un proveedor: solo filas completas de productos que ya existen, y solo sus alérgenos
@@ -4136,6 +4156,15 @@
       if (vistos[norm(nom)]) { res.errores.push({ hoja: 'Ingredientes', fila: x._fila, nombre: nom, txt: 'repetido (fila ' + vistos[norm(nom)] + ')' }); return; }
       vistos[norm(nom)] = x._fila;
       var ya = (txt(x['id']) && ingPorId[txt(x['id'])]) || ingPorN[norm(nom)] || null, d = {}, err = [], av = [];
+      if (res.estim) {
+        var ea = [], et = [], malE = [];
+        x._cols.forEach(function (cn) { var a = alPorN[cn], v = norm(x[cn]); if (!a || !v || v === 'no' || v === 'n') return; if (v === 'si' || v === 's' || v === 'x') ea.push(a); else if (v === 'trazas' || v === 't') et.push(a); else malE.push(AL.info(a).nombre + ' «' + txt(x[cn]) + '»'); });
+        if (malE.length) { res.errores.push({ hoja: 'Ingredientes', fila: x._fila, nombre: nom, txt: malE.join(' · ') + ' (Sí, Trazas o vacío)' }); return; }
+        if (!ya) { res.avisos.push(nom + ': no está en el catálogo y no se añade'); return; }
+        var sm = sumaAl(ya, ea, et); if (!sm.masAl.length && !sm.masTr.length) { if (!ea.length && !et.length) res.vacios = (res.vacios || 0) + (noAlimento(ya) || estadoAl(ya) === 'confirmado' ? 0 : 1); return; }
+        if (estadoAl(ya) === 'confirmado') { res.avisos.push(ya.nombre + ': confirmado con la etiqueta, no se toca (el archivo dice además: ' + txtSuma(sm) + ')'); return; }
+        res.ingCambian.push({ i: ya, estim: esEstim(x), ea: ea, et: et, suma: sm, d: {}, campos: ['alergenos'], avisos: [] }); return;
+      }
       if (ya && !deProv && norm(nom) !== norm(ya.nombre)) d.nombre = nom;
       if ('familia' in x) d.familia = txt(x['familia']);
       if ('categoria' in x) { var c = txt(x['categoria']); if (c) { var ic = catsN.indexOf(norm(c)); if (ic < 0) err.push('categoría «' + c + '»'); else d.categoria = cats[ic]; } }
@@ -4152,7 +4181,15 @@
           var v = norm(x[cn]);
           if (v === 'si' || v === 's' || v === 'x') al.push(a); else if (v === 'trazas' || v === 't') tr.push(a); else if (v && v !== 'no' && v !== 'n') err.push(AL.info(a).nombre + ' «' + txt(x[cn]) + '» (Sí, Trazas o vacío)');
         });
+        // 0.9.6: lo que no tiene columna en el Excel no se toca; lo que el Excel quitaría, se avisa
+        var sinCol = function (a) { return x._cols.indexOf(norm(AL.info(a).nombre)) < 0; };
+        if (ya) { (ya.alergenos || []).filter(sinCol).forEach(function (a) { if (al.indexOf(a) < 0) al.push(a); }); (ya.trazas || []).filter(sinCol).forEach(function (a) { if (al.indexOf(a) < 0 && tr.indexOf(a) < 0) tr.push(a); }); }
         d.alergenos = ordenAl(al); if (window.CONFIG.TRAZAS) d.trazas = ordenAl(tr);
+        if (ya) {
+          var baja = (ya.alergenos || []).filter(function (a) { return al.indexOf(a) < 0; }), fueraT = window.CONFIG.TRAZAS ? (ya.trazas || []).filter(function (a) { return al.indexOf(a) < 0 && tr.indexOf(a) < 0; }) : [];
+          var pasa = baja.filter(function (a) { return tr.indexOf(a) >= 0; }), quitaA = baja.filter(function (a) { return tr.indexOf(a) < 0; });
+          var qt = [quitaA.length ? 'quita ' + nombresAl(quitaA) : '', pasa.length ? 'baja a trazas ' + nombresAl(pasa) : '', fueraT.length ? 'quita las trazas de ' + nombresAl(fueraT) : ''].filter(Boolean).join(' · ');
+        }
       }
       var rev = deProv ? true : 'etiqueta revisada' in x ? SI_NO(x['etiqueta revisada']) : '';
       if (rev === null) err.push('Etiqueta revisada «' + txt(x['etiqueta revisada']) + '» (Sí o vacío)');
@@ -4167,12 +4204,12 @@
       var campos = Object.keys(d).filter(function (k) { return JSON.stringify(k === 'alergenos' || k === 'trazas' ? ordenAl(ya[k] || []) : (ya[k] == null ? (k === 'congelado' ? false : '') : ya[k])) !== JSON.stringify(d[k]); });
       var alCambia = campos.indexOf('alergenos') >= 0 || campos.indexOf('trazas') >= 0;
       if (rev === true && (ya.revisar || alCambia || !ya.revEtiqueta)) { campos.push('confirmar'); }
-      if (campos.length) res.ingCambian.push({ i: ya, d: d, campos: campos, alCambia: alCambia, rev: rev === true, deProv: deProv, avisos: av });
+      if (campos.length) res.ingCambian.push({ i: ya, d: d, campos: campos, alCambia: alCambia, rev: rev === true, deProv: deProv, avisos: av, quita: hayAl && qt || '' });
       else if (av.length) res.avisos.push(ya.nombre + ': ' + av.join('; '));
     });
     if (res.sinCompletar) res.avisos.push(plural(res.sinCompletar, 'fila sin', 'filas sin') + ' «Datos completos: Sí»: no se leen.');
     // ---- Formatos ----
-    var ff = filasHoja(wb, 'formatos');
+    var ff = res.estim ? null : filasHoja(wb, 'formatos');
     if (ff) {
       var grupos = {};
       ff.forEach(function (x) {
@@ -4221,18 +4258,27 @@
       '<span class="etiqueta">' + plural(res.provNuevos.length + res.provCambian.length, 'proveedor nuevo o cambiado', 'proveedores nuevos o cambiados') + '</span>' +
       (res.errores.length ? '<span class="etiqueta peligro">' + plural(res.errores.length, 'fila con error', 'filas con error') + '</span>' : '') + '</div>';
     var lst = function (t, a) { return a.length ? '<h3>' + t + '</h3><div class="imp-lista">' + a.join('') + '</div>' : ''; };
+    var quitan = res.ingCambian.filter(function (x) { return x.quita; });
+    if (res.estim) {
+      h = '<div class="imp-res"><span class="etiqueta pendiente">' + plural(res.ingCambian.length, 'ingrediente cambia', 'ingredientes cambian') + '</span>' + (res.errores.length ? '<span class="etiqueta peligro">' + plural(res.errores.length, 'fila con error', 'filas con error') + '</span>' : '') + '</div>' +
+        '<div class="avisos"><b>Alérgenos estimados sin etiqueta.</b> Solo se suman a lo que ya hay: no se quita ni se rebaja ninguno. Todo queda por confirmar, aunque el archivo diga «Etiqueta revisada». De este archivo no se lee nada más (ni notas, ni familias, ni precios, ni proveedores).' +
+        (res.vacios ? ' ' + plural(res.vacios, 'alimento viene', 'alimentos vienen') + ' sin ningún alérgeno: no cambian ni quedan comprobados.' : '') + '</div>' +
+        lst('Alérgenos que se añaden · ' + res.ingCambian.length, res.ingCambian.map(function (x) { return '<div><b>' + esc(x.i.nombre) + ':</b> ' + esc(txtSuma(x.suma)) + '</div>'; }));
+    }
+    if (quitan.length) h += '<div class="avisos"><b>Ojo: este Excel quitaría alérgenos a ' + plural(quitan.length, 'producto', 'productos') + '.</b> Si no marcas la casilla, se conservan y solo se suma lo nuevo.<label class="check"><input type="checkbox" id="impQuita"> Quitar también los que el Excel no trae</label></div>' +
+      lst('Alérgenos que quitaría', quitan.map(function (x) { return '<div><b>' + esc(x.i.nombre) + ':</b> ' + esc(x.quita) + '</div>'; }));
     h += lst('No se importan', res.errores.map(function (x) { return '<div><b>' + esc(x.hoja) + ', fila ' + x.fila + ' · ' + esc(x.nombre) + ':</b> ' + esc(x.txt) + '</div>'; }));
     h += lst('Proveedores', res.provNuevos.map(function (d) { return '<div><b>' + esc(d.nombre) + '</b> · nuevo</div>'; }).concat(res.provCambian.map(function (x) { return '<div><b>' + esc(x.p.nombre) + ':</b> ' + esc(x.campos.join(', ')) + '</div>'; })));
     h += lst('Ingredientes nuevos', res.ingNuevos.map(function (d) { return '<div><b>' + esc(d.nombre) + '</b> · ' + esc((d.categoria || 'Despensa') + ' · ' + d.unidad) + (d.alergenos && d.alergenos.length ? ' ' + iconosDe(d.alergenos, 'p') : '') + (d._rev ? ' · alérgenos confirmados' : '') + etqFam(d) + '</div>'; }));
     h += chkFam(res.ingNuevos);
-    h += lst('Ingredientes que cambian', res.ingCambian.map(function (x) { return '<div><b>' + esc(x.i.nombre) + ':</b> ' + esc(x.campos.map(function (k) { return NOMC[k] || k; }).join(', ')) + (x.alCambia ? (x.rev ? ' <span class="etiqueta ok">confirmados</span>' : ' <span class="etiqueta pendiente">quedan sin confirmar</span>') : '') + (x.avisos.length ? ' <span class="sub">(' + esc(x.avisos.join('; ')) + ')</span>' : '') + '</div>'; }));
+    h += lst('Ingredientes que cambian', (res.estim ? [] : res.ingCambian).map(function (x) { return '<div><b>' + esc(x.i.nombre) + ':</b> ' + esc(x.campos.map(function (k) { return NOMC[k] || k; }).join(', ')) + (x.alCambia ? (x.rev ? ' <span class="etiqueta ok">confirmados</span>' : ' <span class="etiqueta pendiente">quedan sin confirmar</span>') : '') + (x.avisos.length ? ' <span class="sub">(' + esc(x.avisos.join('; ')) + ')</span>' : '') + '</div>'; }));
     h += lst('Formatos de compra', Object.keys(res.fmPor).map(function (k) { var x = res.fmPor[k], hb = x.lista.filter(function (f) { return f.habitual; })[0] || {}; return '<div><b>' + esc(x.ing.nombre) + ':</b> ' + plural(x.n, 'formato', 'formatos') + (x.antes && x.antes !== x.n ? ' (antes ' + x.antes + ')' : '') + ' · habitual: ' + esc(nombreProv(hb.proveedor) || (String(hb.proveedor || '').indexOf('__nuevo:') === 0 ? 'proveedor nuevo' : 'sin proveedor')) + (hb.presentacion ? ', ' + esc(hb.presentacion) : '') + (hb.precio ? ', ' + euros(hb.precio) : '') + (x.marcaNueva ? ' <span class="etiqueta pendiente">marca nueva: alérgenos sin confirmar</span>' : '') + '</div>'; }));
     if (res.avisos.length) h += lst('Avisos', res.avisos.map(function (t) { return '<div>' + esc(t) + '</div>'; }));
     h += '<div class="fila-btns"><button class="btn borde" onclick="A.cerrar()">Cancelar</button>' + (n ? '<button class="btn" id="impOk">Importar</button>' : '') + '</div>';
     if (!n) h += '<p class="sub">No hay nada que cambiar.</p>';
-    modal('Importar catálogo', h);
+    modal(res.estim ? 'Importar alérgenos estimados' : 'Importar catálogo', h);
     if (!n) return;
-    $('#impOk').onclick = function () { ponFam(res.ingNuevos); aplicarCatalogo(res); };
+    $('#impOk').onclick = function () { ponFam(res.ingNuevos); res.quitar = !!($('#impQuita') && $('#impQuita').checked); aplicarCatalogo(res); };
   }
   function aplicarCatalogo(res) {
     var hoy = hoyT(), firma = hoy + ' por ' + res.yo + ' (Excel)', cats = categorias(), idProv = {};
@@ -4255,6 +4301,17 @@
     var cambiadosAl = {};
     res.ingCambian.forEach(function (x) {
       var i = Datos.uno('ingredientes', x.i.id); if (!i) return;
+      if (x.suma) {   // 0.9.6: estimados; se vuelve a sumar sobre lo que haya ahora
+        if (estadoAl(i) === 'confirmado') return;
+        var sm = sumaAl(i, x.ea, x.et); if (!sm.masAl.length && !sm.masTr.length) return;
+        i.alergenos = sm.alergenos; if (window.CONFIG.TRAZAS) i.trazas = sm.trazas;
+        ponFuente(i, (x.estim ? 'Estimado sin etiqueta' : 'Excel') + ' · ' + hoy); i.revisar = true; i.revEtiqueta = '';
+        cambiados[i.id] = i; nC++; if (sm.masAl.length) cambiadosAl[i.id] = 1; return;
+      }
+      if (x.d.alergenos && !res.quitar && x.quita) {
+        var s2 = sumaAl(i, x.d.alergenos, x.d.trazas || []); x.d.alergenos = s2.alergenos; if (x.d.trazas) x.d.trazas = s2.trazas;
+        x.alCambia = !!(s2.masAl.length || s2.masTr.length);
+      }
       Object.keys(x.d).forEach(function (k) { i[k] = x.d[k]; });
       if (x.rev) { i.revisar = false; i.revEtiqueta = firma; if (x.deProv) i.alFuente = 'Datos del proveedor' + (i.proveedor ? ' (' + nombreProv(i.proveedor) + ')' : '') + ' · ' + hoy; confirmados[i.id] = 1; } else if (x.alCambia) { i.revisar = true; i.revEtiqueta = ''; i.alFuente = 'Excel · ' + hoy; }
       cambiados[i.id] = i; nC++;
