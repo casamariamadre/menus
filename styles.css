@@ -803,3 +803,11 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
 .ficha-cuad .ficha-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 0; font-size: 15px; color: var(--texto); }
 .ficha-cuad .ficha-cab .btn { flex: none; white-space: nowrap; }
 .ficha-cuad .ficha-turno { margin: 0; }
+
+/* 0.8.6 · nombre del ingrediente tocable en el formulario del plato */
+.enlace.ing-al { display: inline; padding: 6px 0; text-align: left; }
+/* 0.8.6 · botón de guardar siempre visible arriba en la ventana del ingrediente */
+.ing-guardar { position: sticky; top: -18px; z-index: 2; background: var(--fondo); padding: 10px 0; margin-bottom: 6px; border-bottom: 1px solid var(--linea); }
+.ing-guardar .error-txt { margin: 6px 0 0; }
+/* 0.8.6 · familias: en el móvil, los botones debajo del nombre */
+@media (max-width: 560px) { .fila-fam { flex-wrap: wrap; } .fila-fam .izq { flex: 1 0 100%; } }
