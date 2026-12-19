@@ -824,3 +824,15 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
 /* 0.9.0 · comen juntos */
 .caja-union .fila { flex-wrap: wrap; gap: 6px; }
 .caja-union p { margin: 6px 0; }
+
+/* 0.9.1 · alérgenos en tabla */
+.tabla-al .al-c { text-align: center; padding: 2px 1px; }
+.tabla-al th.al-c { white-space: normal; min-width: 44px; max-width: 58px; vertical-align: bottom; }
+.tabla-al th.al-c small { display: block; font-size: 9.5px; line-height: 1.1; font-weight: 600; overflow-wrap: anywhere; }
+.tabla-al .al-c button { width: 40px; height: 38px; border: 1px solid var(--linea); border-radius: 8px; background: #fff; font-size: 17px; line-height: 1; color: var(--pri); padding: 0; }
+.tabla-al .al-c button.si { background: var(--pri-suave); border-color: var(--pri); }
+.tabla-al .al-c button.tr { background: #FBE3B5; border-color: #C9893B; color: #6B4300; font-size: 14px; font-weight: 700; }
+.tabla-al .al-c button.camb { box-shadow: 0 0 0 2px #2E7D4F; }
+.tabla-al td.nom { white-space: normal; min-width: 170px; max-width: 250px; padding: 6px 8px; line-height: 1.25; }
+.tabla-al td.nom a { display: block; padding: 2px 0; }
+.tabla-al td.c input { width: 22px; height: 22px; }
