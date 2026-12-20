@@ -684,6 +684,19 @@
       (p && p.tipo === 'datos' ? '<br>Hay que revisar la hoja del gestor: puede que falte una pestaña o que se haya cambiado el nombre de una columna.'
         : esAdmin() ? '<button onclick="A.gestorEsCorrecto()">Es correcto: aplicar el cambio</button>' : '<br>Si el cambio es correcto, lo aplica administración.') + '</div>';
   }
+  /** 0.15.0: lo que hizo el puente esta noche (copia, archivo y revisión). En rojo si falla o si hace más de 36 horas. Solo administración. */
+  function htmlNoche() {
+    var v = esAdmin() && HOJA ? Datos.ajuste('meta.puente.noche') : null; if (!v || !v.en) return '';
+    var h = (Date.now() - new Date(v.en).getTime()) / 36e5, mal = [], rev = v.revision || {}, n = rev.ok && rev.dato ? rev.dato.n : 0;
+    if (h > 36) mal.push('No hay copia desde el ' + momento(v.en));
+    if (!v.copia || !v.copia.ok) mal.push('La copia de la hoja ha fallado' + (v.copia && v.copia.error ? ': ' + v.copia.error : ''));
+    if (v.archivo && !v.archivo.ok) mal.push('El archivo de lo antiguo ha fallado');
+    if (v.revision && !v.revision.ok) mal.push('La revisión ha fallado');
+    if (mal.length) return '<div class="barra-roja">⚠︎ <b>Copia de seguridad de la hoja.</b> ' + esc(mal.join('. ')) + '.</div>';
+    return '<details class="tarjeta fina noche"><summary><b>' + (n ? plural(n, 'dato por revisar', 'datos por revisar') : '✓ Copia y revisión de anoche, bien') + '</b> <span class="sub peq">' + esc(momento(v.en)) + '</span></summary>' +
+      '<p class="sub">Copia guardada en Drive (se conservan ' + esc(String(v.copia.dato || 30)) + '). ' + (v.gestor ? 'Última lectura del gestor: ' + esc(momento(v.gestor)) + '.' : '') + '</p>' +
+      (n ? '<ul class="sub">' + rev.dato.lista.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + (n > rev.dato.lista.length ? '<li>y ' + (n - rev.dato.lista.length) + ' más</li>' : '') + '</ul>' : '') + '</details>';
+  }
   /** Busca la comida o cena de un evento por día y turno: su código ya no dice la fecha si la reserva se movió. */
   function servicioEn(eid, fecha, turno) { return serviciosPropios(eid).filter(function (s) { return s.fecha === fecha && s.turno === turno; })[0] || null; }
   /** 0.13.0: la reserva cambia de fecha → sus comidas se mueven con ella, con su menú, raciones especiales y turnos (el código de la comida no cambia y los turnos la siguen). */
@@ -731,6 +744,7 @@
     });
   }
   function sincronizarGestor(aceptado) {
+    if (Datos.sincroPuente && Datos.sincroPuente()) return;          // 0.15.0: lo hace el puente (A2.11), aunque nadie tenga la app abierta
     if (!aceptado && !puedoSincronizar()) return;
     if (!aceptado && problemaGestor()) return;                       // 0.13.0: lectura dudosa, no se toca nada
     var hoy = hoyT(), foto = Datos.ajuste('meta.gestorFoto') || {}, fotoCambia = false, nuevos = [];
@@ -955,7 +969,7 @@
   function revisarEventos() {
     sincronizarGestor();
     if (problemaGestor()) return;      // 0.13.0: con una lectura dudosa tampoco se tocan alergias ni menús comunes
-    var sinAlergias = alergiasPerdidas();
+    var sinAlergias = alergiasPerdidas() || (Datos.sincroPuente && Datos.sincroPuente());
     if (puedoSincronizar()) alinearUniones();
     if (!puedoSincronizar()) return;   // 0.6.0: «visto», comensales y fotos fijas, también solo el aparato con el turno
     Datos.lista('eventos').forEach(function (e) {
@@ -2061,6 +2075,15 @@
     return AL_ES_NATURAL.test(t);
   }
   function estadoAl(i) { if (!i) return ''; if (i.revisar) return 'duda'; if (i.revEtiqueta) return 'confirmado'; return 'claro'; }
+  /** 0.15.0: solo la supervisora o administración quitan un alérgeno ya puesto; las demás pueden añadir. true = se ha conservado alguno. */
+  function conservarAl(i, s) {
+    if (puedoConfirmarAl()) return false;
+    var falta = (i.alergenos || []).filter(function (a) { return (s.sel || []).indexOf(a) < 0; }), traz = (i.trazas || []).filter(function (a) { return (s.tr || []).indexOf(a) < 0 && (s.sel || []).indexOf(a) < 0 && falta.indexOf(a) < 0; });
+    if (!falta.length && !traz.length) return false;
+    s.sel = (s.sel || []).concat(falta); s.tr = (s.tr || []).concat(traz);
+    setTimeout(function () { toast('Los alérgenos que ya tenía se conservan: solo los quitan la supervisora o administración.'); }, 900);
+    return true;
+  }
   function puedoConfirmarAl() { return puedoProveedores(); }   // administración y supervisora
   /** 0.9.3: ingredientes sin confirmar que están en algún plato: { i, usos: [{ s, p }] por fecha, para: [comensales con ración especial], platos }. */
   function alProximos() {
@@ -3690,13 +3713,14 @@
       var i = ing ? Datos.uno('ingredientes', ing.id) : { nombre: b.nombre.trim(), unidad: b.unidad, categoria: b.categoria, presentacion: '', cantPres: 0, congelado: !!b.congelado, seccion: '', revEtiqueta: '', alergenos: [] };
       if (!i) { cerrar(); toast('Ese ingrediente ya no existe.'); return; }
       var cambia = !!ing && JSON.stringify(ordenAl(i.alergenos)) !== JSON.stringify(ordenAl(s.sel));
+      if (ing) conservarAl(i, s);
       i.alergenos = ordenAl(s.sel);
       if (window.CONFIG.TRAZAS) i.trazas = ordenAl(s.tr);
       if (!ing) i.marca = b.marca.trim();
       if (s.fuente) { i.alFuente = s.fuente; if (s.off) i.offCodigo = s.off; }
       if (s.etiqueta && puedoConfirmarAl()) { i.revisar = false; i.revEtiqueta = hoyT() + ' por ' + ((Datos.persona() || {}).nombre || 'administración'); }
       else if (sinConf === true) { i.revisar = true; i.revEtiqueta = ''; }
-      else if (!ing || cambia || s.fuente) { i.revisar = alQuedaEnDuda(i); i.revEtiqueta = ''; }
+      else if (!ing || cambia || s.fuente) { i.revisar = alQuedaEnDuda(i) || (!!ing && !puedoConfirmarAl()); i.revEtiqueta = ''; }
       if (modo === 'plato' && !s.etiqueta && !i.revisar && ingSinConfirmar(i)) i.revisar = true;
       i = Datos.poner('ingredientes', i);
       var n = cambia ? platosARevision(i.id) : 0;
@@ -4968,13 +4992,14 @@
       Datos.poner('ingredientes', n);
       toast('Ingrediente creado');
     } else {
-      var i = Datos.uno('ingredientes', s.id);
+      var i = Datos.uno('ingredientes', s.id), tr0 = i.trazas;
+      if (conservarAl(i, s)) datos.trazas = ordenAl((datos.trazas || []).concat((tr0 || []).filter(function (a) { return (datos.trazas || []).indexOf(a) < 0 && s.sel.indexOf(a) < 0; })));
       var cambia = JSON.stringify(ordenAl(i.alergenos)) !== JSON.stringify(ordenAl(s.sel));
       for (var k2 in datos) i[k2] = datos[k2];
       if (i.proveedor && i.proveedorTxt) delete i.proveedorTxt;   // 0.6.1: un solo dato de proveedor
       i.alergenos = ordenAl(s.sel);
-      if (s.fuente) i.revisar = !(porNombre && natural);
-      else if (cambia) { i.revisar = alQuedaEnDuda(i); i.revEtiqueta = ''; }   // 0.8.6: si cambian a mano, hay que volver a mirar la etiqueta
+      if (s.fuente) i.revisar = !(porNombre && natural) || !puedoConfirmarAl();
+      else if (cambia) { i.revisar = alQuedaEnDuda(i) || !puedoConfirmarAl(); i.revEtiqueta = ''; }   // 0.8.6: si cambian a mano, hay que volver a mirar la etiqueta
       if (lfm.length > 1 || Array.isArray(i.formatos)) ponerFormatos(i, lfm);
       Datos.poner('ingredientes', i);
       if (cambia) {
@@ -5468,7 +5493,7 @@
     titulo('Panel');
     var hoy = hoyT();
     var av = listaAvisos().filter(function (i) { return i.tipo !== 'sinMenu'; });   // «sin menú» va en «Próximos servicios»
-    var html = '<div class="panel-cab"><b>Panel · Casa María Madre</b><span class="sub peq">Menús, alergias y compra. Se actualiza solo.</span></div>' + htmlProblemaGestor();
+    var html = '<div class="panel-cab"><b>Panel · Casa María Madre</b><span class="sub peq">Menús, alergias y compra. Se actualiza solo.</span></div>' + htmlProblemaGestor() + htmlNoche();
 
     var evVivos = Datos.lista('eventos');
     var svVivos = serviciosVivos();
@@ -7721,6 +7746,7 @@
       var p = problemaGestor(), al = alergiasPerdidas();
       if (p && p.tipo !== 'masivo') { toast('Primero hay que arreglar la hoja del gestor.'); return; }
       confirmar((p ? p.txt + ' Se quitarán esas comidas, con sus menús (se pueden recuperar si vuelven al gestor).' : 'Se quitarán las alergias que ya no están en la app de gestión.') + ' ¿Es correcto?', 'Aplicar', function () {
+        if (Datos.sincroPuente && Datos.sincroPuente()) { Datos.aceptarGestor().then(function () { render(); toast('Aplicado'); }, function (e) { toast(e.message); }); return; }
         if (p) sincronizarGestor(true);
         if (al) Datos.lista('eventos').forEach(function (e) { if (e.salida >= hoyT() && !eventoBloqueado(e)) sincronizarComensales(e); });
         render(); toast('Aplicado');

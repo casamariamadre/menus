@@ -550,6 +550,8 @@
       cola.forEach(function (c) { if (c.coleccion !== 'eventos') ponerRegistroLocal(c.coleccion, clonar(c.registro)); });
     }
     R.avisoGestor = res.avisoGestor || '';
+    R.sincroPuente = !!res.sincroPuente;         // 0.15.0: con el puente A2.11, del gestor se encarga el puente
+    if (!completa && !!D.remoto.reducido !== !!res.reducido) { D.remoto.servidor = ''; R.otraLectura = true; return false; }   // 0.15.0: ahora ve más o menos cosas: se lee todo
     R.soySincro = res.sincro !== false;          // 0.6.0: el puente da el turno de sincronizar a un solo aparato (puente antiguo: todos)
     if (!R.avisoGestor && Array.isArray(res.eventos)) {  // el gestor manda: la lista sustituye a la local
       var estados = {};
@@ -562,6 +564,7 @@
         return ev;
       });
     }
+    D.remoto.reducido = !!res.reducido;
     D.remoto.servidor = res.servidor || D.remoto.servidor;
     D.remoto.horarios = res.horarios || D.remoto.horarios || {};
     D.remoto.qr = res.qr || '';                  // 0.11.0: clave del QR del comedor (puente A2.9)
@@ -1043,6 +1046,9 @@
     version: function () { return VER; },
     /** 0.6.0: este aparato tiene el turno de sincronizar con el gestor (solo uno a la vez). */
     soySincro: function () { return !modoHoja() || R.soySincro; },
+    sincroPuente: function () { return modoHoja() && !!R.sincroPuente; },
+    /** 0.15.0: administración confirma un cambio masivo del gestor; lo hace el puente. */
+    aceptarGestor: function () { return pedir('sincronizar', {}).then(function (r) { return leer().then(function () { return r; }); }); },
     guardarAhora: function () { if (tGuardar) guardarCopiaLocalYa(); },
     /** 0.14.0: texto de la copia guardada en este aparato (para comprobar). */
     copiaGuardada: function () { var t = null; try { t = localStorage.getItem(claveDatos()); } catch (e) { /* nada */ } return t ? Promise.resolve(t) : leerDeBase(); },
@@ -1065,7 +1071,7 @@
     /** Entrar con nombre y clave. La clave solo viaja en esta petición: no se guarda en ningún sitio. */
     entrar: function (nombre, clave) {
       if (!modoHoja()) return Promise.resolve(null);
-      return pedir('entrar', { nombre: nombre, clave: clave }).then(function (r) {
+      return pedir('entrar', { nombre: nombre, clave: clave, aparato: ((D && D.meta && D.meta.dispositivo) || {}).id || '' }).then(function (r) {
         sesion = { token: r.token, persona: { id: r.persona.id, nombre: r.persona.nombre, papel: r.persona.papel } };
         guardarSesion();
         var disp = D && D.meta ? D.meta.dispositivo : null;
