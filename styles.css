@@ -21,7 +21,8 @@ a { color: var(--pri); }
 }
 .barra-titulo { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .casa { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; opacity: .8; }
-.vista { font-size: 19px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vista { font-size: 19px; line-height: 1.15; font-weight: 700; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.vista.largo { font-size: 15px; -webkit-line-clamp: 4; }
 .icono { background: rgba(255,255,255,.14); border: 0; color: #fff; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: 0 0 40px; }
 .icono svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .aviso { background: #E8EEF9; color: #23406E; font-size: 13px; padding: 7px 16px; text-align: center; }

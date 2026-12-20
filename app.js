@@ -174,21 +174,20 @@
   function txtSale(x) { return plural(x.n, 'vez apuntado', 'veces apuntado') + ': ' + [x.s ? 'sobró ' + x.s : '', x.j ? 'justo ' + x.j : '', x.f ? 'faltó ' + x.f : ''].filter(Boolean).join(' · '); }
   /** Propuesta para la cantidad por persona (nunca se cambia sola): hacen falta 3 apuntes y que al menos 2 de cada 3 digan lo mismo. */
   function proponeSale(x) { return !x || x.n < 3 ? '' : x.s * 3 >= x.n * 2 ? 'Suele sobrar: prueba con un 10 % menos por persona.' : x.f * 3 >= x.n * 2 ? 'Suele faltar: prueba con un 10 % más por persona.' : ''; }
-  // 0.5.14: nombre corto de los eventos (automático desde el gestor o puesto a mano en Menús, ajuste evento.alias.<id>)
-  var EV_FUERA = ['virgen', 'nuestra', 'ntra', 'ntra.', 'nra', 'senora', 'sra', 'sra.', 'parroquia', 'grupo', 'retiro', 'retiros', 'colegio', 'asociacion',
-    'hermandad', 'cofradia', 'comunidad', 'convivencia', 'convivencias', 'encuentro', 'de', 'del', 'la', 'las', 'los', 'el', 'y'];
-  var EV_TILDES = { emaus: 'Emaús', jose: 'José', maria: 'María', jesus: 'Jesús', oracion: 'oración', pastoral: 'pastoral', juvenil: 'juvenil', matrimonios: 'matrimonios', catequesis: 'catequesis', confirmacion: 'confirmación', comunion: 'comunión' };
-  function nombreCortoAuto(g) {
+  // Nombre de los eventos (0.15.1): completo, como está en gestión. Solo se arreglan tildes y lo escrito todo en mayúsculas o minúsculas.
+  // Administración puede ponerle otro en Menús (ajuste evento.alias.<id>).
+  var EV_NEXOS = ['de', 'del', 'la', 'las', 'los', 'el', 'y', 'e', 'o', 'a', 'al', 'en', 'con', 'para', 'por'];
+  var EV_TILDES = { emaus: 'Emaús', jose: 'José', maria: 'María', jesus: 'Jesús', oracion: 'Oración', confirmacion: 'Confirmación', comunion: 'Comunión', senora: 'Señora' };
+  function nombreEvAuto(g) {
     g = String(g || '').replace(/\s+/g, ' ').trim(); if (!g) return '';
-    var gritado = g === g.toUpperCase() || g === g.toLowerCase(), pals = g.split(' '), i = 0;
-    while (i < pals.length && EV_FUERA.indexOf(norm(pals[i])) >= 0) i++;
-    var q = i < pals.length ? pals.slice(i) : pals;
-    if (gritado) q = q.map(function (p) { var k = norm(p); return EV_TILDES[k] || p.toLowerCase(); });
-    else q = q.map(function (p) { var k = norm(p); return p === p.toLowerCase() && EV_TILDES[k] && EV_TILDES[k] !== EV_TILDES[k].toLowerCase() ? EV_TILDES[k] : p; });
-    var r = q.join(' ');
-    if (r.length > 28) r = q.slice(0, 3).join(' ');
-    r = r.replace(/[\s·,;:–-]+$/, '');   // 0.9.0: sin separador suelto al final
-    return cap(r);
+    var pals = g.split(' '), gritado = pals.length > 1 && (g === g.toUpperCase() || g === g.toLowerCase());   // una sola palabra en mayúsculas son siglas: MNA
+    var r = pals.map(function (p, n) {
+      var k = norm(p), t = EV_TILDES[k];
+      if (!gritado) return t && ['emaus', 'jose', 'maria', 'jesus'].indexOf(k) >= 0 ? t : p;
+      if (n && EV_NEXOS.indexOf(k) >= 0) return p.toLowerCase();
+      return t || (/\./.test(p) ? p.toUpperCase() : cap(p.toLowerCase()));
+    }).join(' ');
+    return cap(r.replace(/[\s·,;:–-]+$/, ''));
   }
   // ===== 0.9.0 · «Comen juntos con…»: varias reservas del gestor con el mismo menú =====
   // Ajuste común «meta.union.<principal>» = { con: [otras reservas], por, fecha }. El menú común se guarda en la principal y se copia a las demás,
@@ -389,7 +388,7 @@
   function nombreSolo(e) {
     if (!e) return '';
     var a = e.id ? Datos.ajuste('evento.alias.' + e.id) : '';
-    return (typeof a === 'string' && a.trim()) ? a.trim() : (nombreCortoAuto(e.grupo) || e.grupo || '');
+    return (typeof a === 'string' && a.trim()) ? a.trim() : (nombreEvAuto(e.grupo) || e.grupo || '');
   }
   function servicio(id) { return Datos.uno('servicios', id); }
   /** Comidas y cenas de un evento. 0.9.0: si comen juntos, las de todas las reservas, en la principal, sin repetir. */
@@ -1153,7 +1152,7 @@
   }
   window.addEventListener('scroll', function () { if (pilaNav[pilaNav.length - 1] === rutaActual()) pilaPos[pilaNav.length - 1] = window.scrollY; }, { passive: true });
   function titulo(vista, atras) {
-    $('#tituloVista').textContent = vista;
+    $('#tituloVista').textContent = vista; $('#tituloVista').classList.toggle('largo', String(vista).length > 36);
     var b = $('#btnAtras');
     if (!atras && vista !== 'Entrar') atras = anterior();               // 0.8.4: también en las pantallas principales, si se llega desde otro sitio
     if (atras) { b.hidden = false; b.onclick = function () { volver(atras); }; } else b.hidden = true;
@@ -2730,7 +2729,7 @@
     var bloq = eventoBloqueado(e);
     var tel = (window.CONFIG && CONFIG.TELEFONO_AVISO) || '';
     var html = '<div class="tarjeta"><div class="servicio-cab"><b>' + esc(nombreSolo(e)) + '</b><span class="solo-lectura">' + SVG.candado + ' De gestión</span></div>' +
-      '<div class="sub peq nombre-gestor">' + (nombreSolo(e) !== e.grupo ? 'En gestión: «' + esc(e.grupo) + '»' : '') + (esAdmin() ? ' <button class="enlace" onclick="A.nombreCorto(\'' + jsq(e.id) + '\')">Cambiar el nombre corto</button>' : '') + '</div>' +
+      '<div class="sub peq nombre-gestor">' + (nombreSolo(e) !== e.grupo ? 'En gestión: «' + esc(e.grupo) + '»' : '') + (esAdmin() ? ' <button class="enlace" onclick="A.nombreCorto(\'' + jsq(e.id) + '\')">Cambiar el nombre</button>' : '') + '</div>' +
       '<div>' + etiquetasEvento(e) + '</div>' +
       '<div class="sub">' + cap(fechaLarga(e.entrada)) + (e.salida !== e.entrada ? ' → ' + fechaLarga(e.salida) : '') +
       (e.horaConfirmada === false ? ' <span class="etiqueta pendiente">Hora por confirmar</span>' : '') + '</div>' +
@@ -6261,11 +6260,11 @@
     recImpDe0: function () { if (estado.recImp) { estado.recImp.rac = {}; estado.recImp.cant = {}; } renderQuieto(); },
     nombreCorto: function (eid) {
       var e = evento(eid); if (!e || !esAdmin()) return;
-      var a = Datos.ajuste('evento.alias.' + eid), auto = nombreCortoAuto(e.grupo) || e.grupo;
-      modal('Nombre corto', '<p class="sub peq">En gestión: «' + esc(e.grupo) + '». El nombre corto solo cambia en Menús (listas, turnos, calendario, hoja de cocina).</p>' +
-        '<label class="campo"><span>Nombre corto</span><input class="entrada" id="ncNom" maxlength="40" value="' + esc(typeof a === 'string' ? a : '') + '" placeholder="' + esc(auto) + '"></label>' +
+      var a = Datos.ajuste('evento.alias.' + eid), auto = nombreEvAuto(e.grupo) || e.grupo;
+      modal('Nombre en Menús', '<p class="sub peq">En gestión: «' + esc(e.grupo) + '». Aquí puedes ponerle otro, que solo cambia en Menús (listas, turnos, calendario, hoja de cocina).</p>' +
+        '<label class="campo"><span>Nombre en Menús (vacío = el de gestión)</span><input class="entrada" id="ncNom" maxlength="90" value="' + esc(typeof a === 'string' ? a : '') + '" placeholder="' + esc(auto) + '"></label>' +
         '<p class="sub peq">Vacío = automático («' + esc(auto) + '»).</p><div class="fila-btns"><button class="btn borde" onclick="A.cerrar()">Cancelar</button><button class="btn" id="ncOk">Guardar</button></div>');
-      $('#ncOk').onclick = function () { Datos.ponerAjuste('evento.alias.' + eid, $('#ncNom').value.trim()); cerrar(); toast('Nombre corto guardado'); render(); };
+      $('#ncOk').onclick = function () { Datos.ponerAjuste('evento.alias.' + eid, $('#ncNom').value.trim()); cerrar(); toast('Nombre guardado'); render(); };
     },
     importarIng: function () { importarIng(); },
     exportarCatalogo: function () { if (esAdmin()) exportarCatalogo(); },
@@ -6279,7 +6278,7 @@
         '<div class="fila-btns"><button class="btn borde" onclick="A.cerrar()">Cancelar</button><button class="btn" id="enOk">Guardar</button></div>');
       $('#enOk').onclick = function () { Datos.ponerAjuste('necesidades.entrega', { lugar: $('#enLugar').value.trim(), hora: $('#enHora').value.trim() }); cerrar(); toast('Guardado'); };
     },
-    _nombreCorto: function (g) { return nombreCortoAuto(g); },
+    _nombreCorto: function (g) { return nombreEvAuto(g); },
     arbolTurnos: function (niv, k) {
       var ab = estado.arbolTurnos || (estado.arbolTurnos = {});
       if (niv === 1) { if (ab.n1 === k) ab.n1 = null; else { ab.n1 = k; } ab.n2 = null; ab.serv = null; }
