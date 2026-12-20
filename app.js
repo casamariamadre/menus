@@ -895,6 +895,19 @@
         (s.especiales || []).some(function (es) { return (es.platos || []).indexOf(pid) >= 0; });
     }).length;
   }
+  /** 0.12.1: dónde está un plato: comidas de hoy en adelante, comidas pasadas, menús guardados y variantes. Las reservas unidas cuentan una vez. */
+  function dondePlato(pid) {
+    var r = { futuros: [], pasados: [], menus: [], variantes: [] }, ya = {}, hoy = hoyT();
+    Datos.lista('servicios').forEach(function (s) {
+      if (!platosServicio(s).some(function (x) { return x.id === pid; }) && !(s.especiales || []).some(function (es) { return (es.platos || []).indexOf(pid) >= 0; })) return;
+      var c = s.fecha >= hoy ? servComun(s) : s, k = c.fecha + '|' + c.turno + '|' + principalDe(c.evento); if (ya[k]) return; ya[k] = 1;
+      (c.fecha >= hoy ? r.futuros : r.pasados).push(c);
+    });
+    r.futuros.sort(function (a, b) { return (a.fecha + (a.turno === 'cena' ? 1 : 0)).localeCompare(b.fecha + (b.turno === 'cena' ? 1 : 0)); });
+    r.menus = Datos.lista('menus').filter(function (m) { return CURSOS.some(function (c) { return ((m.platos || {})[c.id] || []).indexOf(pid) >= 0; }); });
+    r.variantes = Datos.lista('platos').filter(function (x) { return x.varianteDe === pid; });
+    return r;
+  }
   function usosIngrediente(iid) {
     return Datos.lista('platos').filter(function (p) { return (p.ingredientes || []).some(function (x) { return x.ing === iid; }); }).length;
   }
@@ -7141,10 +7154,18 @@
       borradorPlato = null; ir('/plato-editar/' + creado.id); toast('Copia creada: cambia el nombre y los ingredientes');
     },
     borrarPlato: function (id) {
-      var u = usosPlato(id);
-      if (u) { modal('No se puede eliminar', '<p>Este plato está en ' + plural(u, 'servicio', 'servicios') + '. Quítalo antes de los menús.</p><button class="btn ancho" onclick="A.cerrar()">Entendido</button>'); return; }
-      var p = Datos.uno('platos', id);
-      confirmar('Se eliminará el plato «' + p.nombre + '».', 'Eliminar', function () { Datos.borrar('platos', id); volver('/platos'); }, true);
+      var p = Datos.uno('platos', id); if (!p) { ir('/platos'); return; }
+      var u = dondePlato(id);
+      if (u.menus.length || u.futuros.length || u.variantes.length) {   // 0.12.1: dice dónde está, con enlace; lo mismo que comprueba el puente
+        var fila = function (ruta, t, s) { return '<button type="button" class="res-bus" onclick="A.cerrar();A.ir(\'' + ruta + '\')"><span class="izq">' + esc(t) + (s ? '<br><span class="sub peq">' + esc(s) + '</span>' : '') + '</span><span class="der">›</span></button>'; };
+        modal('Antes, cámbialo aquí', '<p>«' + esc(p.nombre) + '» todavía se usa. Toca cada sitio para poner otro plato o quitarlo; después podrás eliminarlo.</p><div class="lista-bus" id="dondeP">' +
+          u.futuros.map(function (s) { var e = evento(s.evento); return fila('/servicio/' + jsq(s.id), cap(fechaLarga(s.fecha)) + ' · ' + turnoN(s.turno), e ? nombreEv(e) : ''); }).join('') +
+          u.menus.map(function (m) { return fila('/menu-editar/' + jsq(m.id), 'Menú guardado «' + m.nombre + '»'); }).join('') +
+          u.variantes.map(function (v) { return fila('/plato/' + jsq(v.id), 'Es el original de «' + v.nombre + '»'); }).join('') +
+          '</div><button class="btn ancho" style="margin-top:12px" onclick="A.cerrar()">Cerrar</button>');
+        return;
+      }
+      confirmar('Se eliminará la receta «' + p.nombre + '». Sus ingredientes se quedan en el catálogo, sin cambios.' + (u.pasados.length ? ' Ya se sirvió en ' + plural(u.pasados.length, 'comida', 'comidas') + ': el historial conserva su nombre y sus alérgenos.' : ''), 'Eliminar', function () { Datos.borrar('platos', id); toast('Receta eliminada'); volver('/platos'); }, true);
     },
     cantIng: function (k, v) { borradorPlato.ingredientes[k].cant = parseFloat(String(v).replace(',', '.')) || 0; },
     quitarIng: function (k) { borradorPlato.ingredientes.splice(k, 1); render(); },
