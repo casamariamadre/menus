@@ -968,32 +968,26 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
   .ri-notas { min-height: 22mm; }
 }
 
-/* ---------- 0.13.0 · hoja de servicio para la cocina y barra de la comida en el móvil ---------- */
+/* ---------- 0.13.0 · hoja de cocina con casillas y barra de la comida en el móvil ---------- */
 .guardar-fijo { flex-wrap: wrap; row-gap: 4px; }
 .guardar-fijo .sub { flex: 1 1 90px; min-width: 0; }
 #hsCaja { margin-top: 24px; }
 .sin-servicio #hsCaja { display: none; }
-.hs-hoja { background: #fff; color: #222; border-radius: 12px; padding: 16px; font-size: 14px; }
-.hs-tit { border-bottom: 2px solid #7A1D0B; padding-bottom: 6px; } .hs-tit h1 { margin: 0; font-size: 21px; color: #7A1D0B; }
-.hs-ayuda { margin: 6px 0 4px; font-size: 13px; color: #444; }
-.hs-dia { font-size: 16px; margin: 12px 0 4px; color: #7A1D0B; }
-.hs-serv { margin-bottom: 10px; }
-.hs-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; background: #F3ECE6; padding: 6px 8px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.hs-cab > b { min-width: 58px; } .hs-todo { margin-left: auto; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
-.hs-raya { display: inline-block; width: 64px; height: 18px; border-bottom: 1px solid #333; vertical-align: baseline; } .hs-raya.larga { width: 190px; }
-.hs-todo i, .hs-c i { display: inline-block; width: 18px; height: 18px; border: 1.5px solid #333; border-radius: 3px; background: #fff; vertical-align: middle; }
-.hs-t { width: 100%; border-collapse: collapse; } .hs-t th { font-size: 12px; text-align: left; color: #444; padding: 3px 8px; }
-.hs-t td { border-top: 1px solid #C9BFB6; padding: 5px 8px; overflow-wrap: anywhere; }
-.hs-t th:not(:first-child), .hs-c { text-align: center !important; width: 62px; }
-.hs-hueco { display: block; height: 18px; }
-.hs-nota { border-top: 1px solid #C9BFB6; border-bottom: 1px solid #C9BFB6; min-height: 34px; padding: 5px 8px; font-size: 12px; color: #444; }
-.hs-pie { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 12px; font-size: 13px; }
+.hs-cab { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.hs-todo { font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+.hs-raya { display: inline-block; width: 64px; height: 18px; border-bottom: 1px solid #333; font-style: normal; text-align: center; } .hs-raya.larga { width: 170px; }
+.hs-todo i, .hs-c i { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border: 1.5px solid #333; border-radius: 3px; background: #fff; vertical-align: middle; font: 700 13px/1 sans-serif; }
+.hs-t th { font-size: 11px; color: #555; font-weight: 600; padding: 2px; }
+.hs-c { width: 46px; text-align: center; }
+.hs-t .hc-als { width: 30%; }
+.hs-pie { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; margin-top: 12px; font-size: 13px; break-inside: avoid; page-break-inside: avoid; }
+@media screen and (max-width: 520px) { .hs-t .hs-c, .hs-t thead { display: none; } .hs-t .hc-als { width: 38%; } }
+.hs-fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 0; border-bottom: 1px solid var(--linea); }
+.hs-fila .izq { flex: 1 1 150px; min-width: 0; font-weight: 600; } .hs-fila label { font-weight: 600; } .hs-fila .entrada { width: 92px; display: inline-block; margin-left: 6px; }
+.hs-op { display: inline-flex; gap: 6px; } .hs-op .chip { min-height: 40px; }
+.hs-pasar > .entrada { margin-top: 10px; }
 @media print {
-  @page servicio { size: A4 portrait; margin: 12mm 14mm 14mm; }
-  #hsCaja { page: servicio; margin: 0; break-before: page; page-break-before: always; }
-  .hs-hoja { padding: 0; border-radius: 0; font-size: 10.5pt; }
-  .hs-serv { break-inside: avoid; page-break-inside: avoid; }
-  .hs-pie { break-inside: avoid; page-break-inside: avoid; }
-  body.solo-servicio .a4-marco { display: none !important; }
-  body.solo-servicio #hsCaja { display: block; break-before: auto; page-break-before: auto; }
+  #hsCaja { page: hojacocina; margin: 0; break-before: page; page-break-before: always; }
+  @page hojacocina { size: A4 portrait; margin: 15mm 12mm 17mm 12mm; @bottom-right { content: "Página " counter(page) " de " counter(pages); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 8pt; color: #666; } }
+  #hsCaja .hoja-cocina { padding: 0; border-radius: 0; font-size: 11pt; }
 }

@@ -127,7 +127,53 @@
   function porId(lista, id) { for (var i = 0; i < lista.length; i++) if (lista[i].id === id) return lista[i]; return null; }
   function plato(id) { return Datos.unoTodo('platos', id); }
   function ingrediente(id) { return Datos.unoTodo('ingredientes', id); }
-  function evento(id) { return Datos.uno('eventos', id); }
+  function evento(id) { return Datos.uno('eventos', id) || copiaJ(eventosHist()[id]) || null; }
+  // ----- 0.14.0 · Historial para siempre -----
+  // El gestor solo manda las reservas de los últimos 60 días. Al cerrar un evento, la foto fija de cada comida guarda también los datos del evento (foto.ev) y de ahí sale después.
+  function eventosHist() {
+    return memo('eventosHist', function () {
+      var m = {};
+      Datos.lista('servicios').forEach(function (s) {
+        var v = s.foto && s.foto.ev; if (!v || !v.e || Datos.uno('eventos', s.evento)) return;
+        var e = m[s.evento] = m[s.evento] || { id: s.evento, gestorId: s.evento, grupo: v.g || '', tipo: v.t || 'Alojamiento', entrada: v.e, salida: v.s, personas: v.p || 0, estado: v.es || 'Confirmada', horaConfirmada: true, servicios: [], alergias: [], origen: 'gestor', historico: true };
+        e.servicios.push({ fecha: s.fecha, servicio: s.turno, adultos: v.a || 0, ninos58: v.n5 || 0, ninos04: v.n0 || 0 });
+      });
+      return m;
+    });
+  }
+  function eventosTodos() { var h = eventosHist(); return Datos.lista('eventos').concat(Object.keys(h).map(function (k) { return copiaJ(h[k]); })); }
+  /** Datos del evento para la foto fija de una comida. */
+  function evFoto(s) {
+    var e = Datos.uno('eventos', s.evento); if (!e) return null;
+    var g = (e.servicios || []).filter(function (x) { return x.fecha === s.fecha && x.servicio === s.turno; })[0] || { adultos: e.personas };
+    return { g: e.grupo, t: e.tipo || '', e: e.entrada, s: e.salida, p: Number(e.personas) || 0, es: e.estado, a: Number(g.adultos) || 0, n5: Number(g.ninos58) || 0, n0: Number(g.ninos04) || 0 };
+  }
+  // ----- 0.14.0 · Cómo fue: lo apuntado en la hoja de cocina al servir -----
+  // { n: cuántos comieron, p: { plato: 's' sobró | 'j' justo | 'f' faltó }, esp: igual para las raciones especiales, nota, por, en }. En «real» y, con el evento cerrado, dentro de la foto fija.
+  var MARCAS = [['s', 'Sobró'], ['j', 'Justo'], ['f', 'Faltó']];
+  function realDe(s) { var r = (s.foto && s.foto.real) || s.real; return r && typeof r === 'object' ? copiaJ(r) : null; }
+  function hayReal(r) { return !!r && (r.n != null || r.esp || r.nota || Object.keys(r.p || {}).length > 0); }
+  function ponerReal(sid, r) {
+    var s = servicio(sid); if (!s) return;
+    r.por = yoTurnos().nombre; r.en = ahora(); if (!hayReal(r)) r = null;
+    if (s.foto || eventoBloqueado(evento(s.evento))) { s.foto = s.foto || fotoServicio(s); if (r) s.foto.real = r; else delete s.foto.real; } else s.real = r;
+    Datos.poner('servicios', s);
+  }
+  /** Comidas de un evento que ya se han servido (para pasar la hoja de cocina). */
+  function servidas(eid) { var h = hoyT(); return serviciosDe(eid).filter(function (s) { return esComida(s) && s.fecha <= h && !servicioVacio(s); }); }
+  /** Cuántas veces sobró, salió justo o faltó cada plato: { plato: { s, j, f, n } }. */
+  function comoSalen(desde, hasta) {
+    var m = {};
+    serviciosVivos().forEach(function (s) {
+      if ((desde && s.fecha < desde) || (hasta && s.fecha > hasta)) return;
+      var r = realDe(s); if (!r) return;
+      Object.keys(r.p || {}).forEach(function (k) { var x = m[k] = m[k] || { s: 0, j: 0, f: 0, n: 0 }; if (x[r.p[k]] != null) { x[r.p[k]]++; x.n++; } });
+    });
+    return m;
+  }
+  function txtSale(x) { return plural(x.n, 'vez apuntado', 'veces apuntado') + ': ' + [x.s ? 'sobró ' + x.s : '', x.j ? 'justo ' + x.j : '', x.f ? 'faltó ' + x.f : ''].filter(Boolean).join(' · '); }
+  /** Propuesta para la cantidad por persona (nunca se cambia sola): hacen falta 3 apuntes y que al menos 2 de cada 3 digan lo mismo. */
+  function proponeSale(x) { return !x || x.n < 3 ? '' : x.s * 3 >= x.n * 2 ? 'Suele sobrar: prueba con un 10 % menos por persona.' : x.f * 3 >= x.n * 2 ? 'Suele faltar: prueba con un 10 % más por persona.' : ''; }
   // 0.5.14: nombre corto de los eventos (automático desde el gestor o puesto a mano en Menús, ajuste evento.alias.<id>)
   var EV_FUERA = ['virgen', 'nuestra', 'ntra', 'ntra.', 'nra', 'senora', 'sra', 'sra.', 'parroquia', 'grupo', 'retiro', 'retiros', 'colegio', 'asociacion',
     'hermandad', 'cofradia', 'comunidad', 'convivencia', 'convivencias', 'encuentro', 'de', 'del', 'la', 'las', 'los', 'el', 'y'];
@@ -607,7 +653,7 @@
       var hoy = hoyT(), evs = Datos.lista('eventos'), por = {}, n = 0;
       Datos.lista('servicios').forEach(function (s) { if (esComida(s) && s.fecha >= hoy) { por[s.evento] = (por[s.evento] || 0) + 1; n++; } });
       if (!n) return null;
-      var ids = Object.keys(por), faltan = ids.filter(function (id) { return !evento(id); });
+      var ids = Object.keys(por), faltan = ids.filter(function (id) { return !Datos.uno('eventos', id); });
       if (!evs.length) return { tipo: 'datos', txt: 'No llega ninguna reserva.' };
       var malas = evs.filter(function (e) { return !fechaOk(e.entrada) || !fechaOk(e.salida); }).length;
       if (malas >= 3 || malas * 2 > evs.length) return { tipo: 'datos', txt: 'No se leen las fechas de ' + plural(malas, 'reserva', 'reservas') + '.' };
@@ -736,14 +782,14 @@
     // 0.13.0: reservas que ya no están en el gestor (borradas): sus comidas pendientes se quitan, con aviso
     if (HOJA) {
       var sueltas = {};
-      Datos.lista('servicios').forEach(function (s) { if (esComida(s) && s.fecha >= hoy && !evento(s.evento)) (sueltas[s.evento] = sueltas[s.evento] || []).push(s); });
+      Datos.lista('servicios').forEach(function (s) { if (esComida(s) && s.fecha >= hoy && !Datos.uno('eventos', s.evento)) (sueltas[s.evento] = sueltas[s.evento] || []).push(s); });
       Object.keys(sueltas).forEach(function (id) {
         var f = fec[id] || {}; if (espera(id, f)) return;
         var lineas = ['La reserva ya no está en la app de gestión'];
         sueltas[id].forEach(function (s) { quitar(s, lineas); });
         nuevos.push({ ev: id, grupo: f.g || 'Reserva eliminada', lineas: lineas }); delete fec[id];
       });
-      Object.keys(fec).forEach(function (id) { if (!evento(id) && !sueltas[id]) delete fec[id]; });
+      Object.keys(fec).forEach(function (id) { if (!Datos.uno('eventos', id) && !sueltas[id]) delete fec[id]; });
     }
     if (nuevos.length) {
       var log = Datos.ajuste('meta.avisosGestor');
@@ -887,7 +933,7 @@
     var e = evento(s.evento);
     function pf(pid) { var p = plato(pid); return { id: pid, nombre: p ? p.nombre : '¿?', alergenos: p ? alergenosPlato(p) : [], duda: !p || dudaAlPlato(p), familia: p ? p.familia : '' }; }
     return {
-      fecha: ahora(),
+      fecha: ahora(), ev: evFoto(s), real: realDe(s),
       personas: e ? e.personas : 0,
       raciones: racionesGrupo(s),
       racionesServicio: racionesServicio(s),
@@ -923,9 +969,9 @@
         sincronizarComensales(e);
       }
       if (eventoBloqueado(e)) {
-        serviciosDe(e.id).forEach(function (s) {
-          if (!s.foto && eventoBloqueado(evento(s.evento)) && !(Datos.autoFallido && Datos.autoFallido('servicios', s.id))) {   // 0.6.4: si el puente la rechazó, no se insiste
-            s.foto = fotoServicio(s);
+        serviciosPropios(e.id).forEach(function (s) {       // 0.14.0: también las de las reservas unidas, y con los datos del evento
+          if ((!s.foto || !s.foto.ev) && !(Datos.autoFallido && Datos.autoFallido('servicios', s.id))) {   // 0.6.4: si el puente la rechazó, no se insiste
+            if (s.foto) s.foto.ev = evFoto(s); else s.foto = fotoServicio(s);
             Datos.poner('servicios', s, { auto: true });
           }
         });
@@ -1154,7 +1200,7 @@
     refrescoPendiente = false;
     limpiarCacheTurnos();
     cerrar();
-    document.body.classList.remove('modo-cartel'); document.body.classList.remove('cartel-varias'); document.body.classList.remove('sin-servicio'); document.body.classList.remove('solo-servicio');
+    document.body.classList.remove('modo-cartel'); document.body.classList.remove('cartel-varias'); document.body.classList.remove('sin-servicio');
     document.body.classList.remove('modo-hoja');
     document.body.classList.remove('modo-compra');
     document.body.classList.remove('modo-hermanas');
@@ -1168,7 +1214,7 @@
     var h = (location.hash || '#/panel').slice(2).split('/');
     var r = h[0], a = h[1] ? decodeURIComponent(h[1]) : h[1], b = h[2] ? decodeURIComponent(h[2]) : h[2];
     if (r !== 'elegir') estado.volverEleg = null;
-    if (a && ['hoja', 'cartel', 'compras', 'compra-imprimir'].indexOf(r) >= 0 && esSeguidor(a)) { location.replace('#/' + r + '/' + encodeURIComponent(principalDe(a))); return; }   // 0.9.0
+    if (a && ['hoja', 'pasar-hoja', 'cartel', 'compras', 'compra-imprimir'].indexOf(r) >= 0 && esSeguidor(a)) { location.replace('#/' + r + '/' + encodeURIComponent(principalDe(a))); return; }   // 0.9.0
     if (vistaReducida() && RUTAS_REDUCIDA.indexOf(r) < 0) {
       if ((r === 'evento' || r === 'servicio') && a) { var eR = r === 'evento' ? a : (servicio(a) || {}).evento; if (eR) { location.replace('#/hoja/' + encodeURIComponent(eR)); return; } }
       location.replace('#/turnos'); return;
@@ -1190,6 +1236,7 @@
         case 'elegir': marcarMenu('eventos'); vElegir(a, b); break;
         case 'cartel': marcarMenu('eventos'); vCartel(a); break;
         case 'hoja': marcarMenu('eventos'); vHojaCocina(a); break;
+        case 'pasar-hoja': marcarMenu('eventos'); vPasarHoja(a); break;
         case 'precios': marcarMenu('compras'); vPrecios(); break;
         case 'valoraciones': marcarMenu('panel'); vOpiniones(); break;
         case 'ingredientes-familias': marcarMenu('compras'); vFamIng(); break;
@@ -1261,6 +1308,11 @@
       if (vac && difDias(hoy, e.entrada) <= 14) items = items.concat([{ txt: nombreEv(e) + ': ' + plural(vac, 'servicio sin menú', 'servicios sin menú'), acc: "A.ir('/evento/" + jsq(e.id) + "')", tipo: 'sinMenu' }]);
       var fuera = serviciosDe(e.id).filter(function (s) { return s.fecha < evU(e).entrada || s.fecha > evU(e).salida; }).length;
       if (fuera) items = items.concat([{ txt: nombreEv(e) + ': ' + plural(fuera, 'servicio queda', 'servicios quedan') + ' fuera de las fechas del evento', acc: "A.ir('/evento/" + jsq(e.id) + "')", fuerte: true }]);
+    });
+    if (puedoProveedores()) Datos.lista('eventos').forEach(function (e) {   // 0.14.0: hojas de cocina sin pasar (dos semanas)
+      if (!eventoConMenu(e) || esSeguidor(e.id) || e.salida >= hoy || e.salida < '2026-12-20' || difDias(e.salida, hoy) > 14) return;
+      var l = servidas(e.id), n = l.filter(function (s) { return !hayReal(realDe(s)); }).length;
+      if (l.length && n === l.length) items = items.concat([{ txt: nombreEv(e) + ': falta pasar la hoja de cocina (cómo fue)', acc: "A.ir('/pasar-hoja/" + jsq(e.id) + "')" }]);
     });
     serviciosVivos().forEach(function (s) {
       if (s.fecha < hoy) return;
@@ -1347,7 +1399,7 @@
     pintar(html);
     function lista() {
       var q = norm(estado.buscaPasados);
-      var ps = Datos.lista('eventos').filter(function (e) { return eventoBloqueado(e) && e.tipo !== 'Bloqueo' && (!q || norm(e.grupo + ' ' + nombreSolo(e)).indexOf(q) >= 0 || e.entrada.indexOf(q) >= 0); })
+      var ps = eventosTodos().filter(function (e) { return eventoBloqueado(e) && e.tipo !== 'Bloqueo' && (!q || norm(e.grupo + ' ' + nombreSolo(e)).indexOf(q) >= 0 || e.entrada.indexOf(q) >= 0); })
         .sort(function (a, b) { return a.entrada < b.entrada ? 1 : -1; });
       $('#listaPas').innerHTML = ps.length ? ps.map(tarjetaEvento).join('') : '<div class="vacio">No hay eventos pasados con ese filtro.</div>';
     }
@@ -1367,7 +1419,7 @@
     var primero = new Date(m.getFullYear(), m.getMonth(), 1);
     var inicio = new Date(primero);
     inicio.setDate(1 - ((primero.getDay() + 6) % 7));
-    var todos = Datos.lista('eventos');
+    var todos = eventosTodos();
     var acts = ordenarCal(todos.filter(function (r) { return r.estado !== 'Cancelada' && r.salida >= hoy; }));
     var canc = todos.filter(function (r) { return r.estado === 'Cancelada' && r.salida >= hoy; });
     var semanas = '';
@@ -1470,7 +1522,7 @@
 
   function hojaDia(f) {
     limpiarCacheTurnos();
-    var lista = ordenarCal(Datos.lista('eventos').filter(function (r) { return f >= r.entrada && f <= r.salida; }));
+    var lista = ordenarCal(eventosTodos().filter(function (r) { return f >= r.entrada && f <= r.salida; }));
     var lineas = lista.length ? lista.map(function (r) {
       var esBloq = tipoEv(r) === 'Bloqueo';
       var horario;
@@ -2564,9 +2616,13 @@
     if (!e) { ir('/eventos'); return; }
     titulo('Hoja de cocina · ' + nombreEv(e), vistaReducida() ? '/turnos' : '/evento/' + eid);
     document.body.classList.add('modo-hoja');
-    var hor = Datos.horarios() || {}, com = comensalesDe(e.id);
     var html = '<div class="no-imprimir fila-btns" style="margin:0 0 12px"><button class="btn" onclick="A.imprimir()">Imprimir / Guardar PDF</button>' +
       '<button class="btn borde" onclick="A.volver(\'' + (vistaReducida() ? '/turnos' : '/evento/' + jsq(e.id)) + '\')">Volver</button></div>';
+    pintar(html + htmlHojaCocina(e));
+  }
+  /** La hoja de cocina: la información de cada comida y, desde la 0.14.0, las casillas para apuntar cómo fue. Sale también con el cartel. */
+  function htmlHojaCocina(e) {
+    var hor = Datos.horarios() || {}, com = comensalesDe(e.id), html = '';
     html += '<div class="hoja-cocina"><div class="hc-cab"><div><div class="hc-t">Hoja de cocina</div><div class="hc-g">' + esc(nombreEv(e)) + '</div>' + (nombreEv(e) !== e.grupo ? '<div class="hc-s">' + esc(e.grupo) + '</div>' : '') +
       '<div class="hc-s">' + cap(fechaLarga(e.entrada)) + (e.salida !== e.entrada ? ' → ' + fechaLarga(e.salida) : '') + ' · ' + e.personas + ' personas' +
       (e.horaConfirmada === false ? ' · <b>hora por confirmar</b>' : '') + '</div></div><div class="hc-fecha">Impresa el ' + esc(fechaCorta(hoyT())) + '</div></div>';
@@ -2592,11 +2648,13 @@
         '<span>' + (v.cerrado ? '' : esc(paxTxt(s)) + ' · ') + num(v.racionesServicio) + ' raciones' + (v.especiales.length ? ' (' + num(v.raciones) + ' grupo + ' + v.especiales.length + ' especiales)' : '') + '</span>' +
         (s.modalidad ? '<span class="hc-mod">' + esc(s.modalidad) + '</span>' : '') + '</div>';
       if (et) html += '<div class="hc-linea">Cocina: ' + coc + (ay ? ' · <b>pide ayuda</b>' : aten ? ' · ayuda: ' + esc(aten.atendidaPor || '') : '') + '</div>';
-      html += v.filas.length ? '<table class="hc-tabla"><tbody>' + v.filas.map(function (x) {
+      var re = realDe(s) || {}, cas = function (m) { return MARCAS.map(function (k) { return '<td class="hs-c"><i>' + (m === k[0] ? '✕' : '') + '</i></td>'; }).join(''); };
+      if (esComida(s) && v.filas.length) html += '<div class="hc-linea hs-cab"><span>Comieron: <i class="hs-raya">' + (re.n != null ? num(re.n) : '') + '</i></span><span class="hs-todo"><i></i> Todo justo</span></div>';
+      html += v.filas.length ? '<table class="hc-tabla hs-t"><thead><tr><th></th><th></th><th></th><th class="hs-c">Sobró</th><th class="hs-c">Justo</th><th class="hs-c">Faltó</th></tr></thead><tbody>' + v.filas.map(function (x) {
         var c = CURSOS.filter(function (cc) { return cc.id === x.curso; })[0];
-        return '<tr><td class="hc-curso">' + esc(c ? c.nombre : x.curso) + '</td><td>' + esc(x.nombre) + (!v.cerrado && plato(x.id) ? ' <button class="enlace no-imprimir ri-ver" onclick="A.ir(\'/imprimir-receta/' + jsq(s.id) + '/' + jsq(x.id) + '\')">Receta</button>' : '') + '</td><td class="hc-als">' + (x.alergenos.length ? esc(nombresAl(x.alergenos)) : x.duda ? '<b>sin confirmar</b>' : '—') + '</td></tr>';
-      }).join('') + '</tbody></table>' : '<div class="hc-falta">Sin menú asignado</div>';
-      if (v.especiales.length) html += '<div class="hc-linea"><b>Raciones especiales:</b> ' + v.especiales.map(function (x) { return esc(x.comensal) + ': ' + (x.platos.length ? esc(x.platos.map(function (p) { return p.nombre; }).join(', ')) : '<span class="hc-falta">sin plato</span>'); }).join(' · ') + '</div>';
+        return '<tr><td class="hc-curso">' + esc(c ? c.nombre : x.curso) + '</td><td>' + esc(x.nombre) + (!v.cerrado && plato(x.id) ? ' <button class="enlace no-imprimir ri-ver" onclick="A.ir(\'/imprimir-receta/' + jsq(s.id) + '/' + jsq(x.id) + '\')">Receta</button>' : '') + '</td><td class="hc-als">' + (x.alergenos.length ? esc(nombresAl(x.alergenos)) : x.duda ? '<b>sin confirmar</b>' : '—') + '</td>' + cas((re.p || {})[x.id]) + '</tr>';
+      }).join('') + (v.especiales.length ? '<tr><td class="hc-curso">Especiales</td><td colspan="2">' + v.especiales.map(function (x) { return '<b>' + esc(x.comensal) + ':</b> ' + (x.platos.length ? esc(x.platos.map(function (p) { return p.nombre; }).join(', ')) : '<span class="hc-falta">sin plato</span>'); }).join(' · ') + '</td>' + cas(re.esp) + '</tr>' : '') + '</tbody></table>' : '<div class="hc-falta">Sin menú asignado</div>';
+      if (v.especiales.length && !v.filas.length) html += '<div class="hc-linea"><b>Raciones especiales:</b> ' + v.especiales.map(function (x) { return esc(x.comensal) + ': ' + (x.platos.length ? esc(x.platos.map(function (p) { return p.nombre; }).join(', ')) : '<span class="hc-falta">sin plato</span>'); }).join(' · ') + '</div>';
       var conEsp = v.especiales.map(function (x) { return x.comensal; });
       var choques = comensalesServ(s).filter(function (c) { return conEsp.indexOf(c.cod) < 0; }).map(function (c) {
         var no = v.filas.filter(function (x) { return x.alergenos.some(function (a) { return (c.alergias || []).indexOf(a) >= 0; }); });
@@ -2610,9 +2668,35 @@
       if (dudC.length) html += '<div class="hc-linea hc-aviso">⚠︎ Sin confirmar, no servir hasta mirar la etiqueta → ' + esc(dudC.join(' · ')) + '</div>';
       if (choques.length) html += '<div class="hc-linea hc-aviso">⚠︎ ' + esc(choques.join(' · ')) + '</div>';
       if (!v.cerrado && v.filas.length) html += '<button class="btn mini sec no-imprimir" style="margin-top:8px" onclick="A.ir(\'/imprimir-receta/' + jsq(s.id) + '\')">Ver e imprimir las recetas</button>';
-      html += '<div class="hc-notas">Notas / extras:</div></div>';
+      html += '<div class="hc-notas">Notas / extras:' + (re.nota ? ' <b>' + esc(re.nota) + '</b>' : '') + '</div></div>';
     });
+    html += '<div class="hs-pie"><span>Al acabar, marca cómo fue (si todo fue bien, basta con «Todo justo») y dásela a la supervisora.</span><span>Rellenada por: <i class="hs-raya larga"></i></span></div>';
     html += '<div class="hc-pie">Los alérgenos salen de los ingredientes del catálogo. Comprueba siempre la etiqueta del producto.</div></div>';
+    return html;
+  }
+
+  /** 0.14.0 · Pasar a la app lo apuntado en la hoja de cocina: todas las comidas servidas del evento, en el mismo orden que en el papel. */
+  function vPasarHoja(eid) {
+    var e = eventoU(eid);
+    if (!e) { ir('/eventos'); return; }
+    if (!puedoProveedores()) { ir('/evento/' + eid); return; }
+    titulo('Cómo fue · ' + nombreEv(e), '/evento/' + eid);
+    var l = servidas(eid), dia = '';
+    var html = '<p class="sub">Pasa aquí lo apuntado en la hoja de cocina. Si todo fue bien, toca «Todo justo». Los cambios se guardan solos.</p>';
+    if (!l.length) html += '<div class="vacio">Todavía no se ha servido ninguna comida de este evento.</div>';
+    l.forEach(function (s) {
+      var v = vistaServicio(s), r = realDe(s) || {}, b = function (k, m) {
+        return '<span class="hs-op">' + MARCAS.map(function (x) { return '<button class="chip' + (m === x[0] ? ' activo' : '') + '" aria-pressed="' + (m === x[0]) + '" onclick="A.comoFue(\'' + jsq(s.id) + '\',\'' + jsq(k) + '\',\'' + x[0] + '\')">' + x[1] + '</button>'; }).join('') + '</span>';
+      };
+      if (s.fecha !== dia) { html += '<h3>' + esc(cap(fechaLarga(s.fecha))) + '</h3>'; dia = s.fecha; }
+      html += '<div class="tarjeta hs-pasar"><div class="servicio-cab"><b>' + turnoN(s.turno) + '</b>' + (hayReal(r) ? '<span class="etiqueta aprobado">✓ apuntada</span>' : '<span class="etiqueta borrador">sin apuntar</span>') + '</div>' +
+        '<div class="hs-fila"><label>Comieron <input class="entrada" inputmode="numeric" type="number" min="0" max="999" placeholder="' + num(paxServ(s).n) + '" value="' + (r.n != null ? esc(String(r.n)) : '') + '" onchange="A.comieron(\'' + jsq(s.id) + '\',this.value)"></label>' +
+        '<button class="btn mini ok" onclick="A.todoJusto(\'' + jsq(s.id) + '\')">Todo justo</button></div>' +
+        v.filas.map(function (x) { return '<div class="hs-fila"><span class="izq">' + esc(x.nombre) + '</span>' + b(x.id, (r.p || {})[x.id]) + '</div>'; }).join('') +
+        (v.especiales.length ? '<div class="hs-fila"><span class="izq">Raciones especiales (' + esc(v.especiales.map(function (x) { return x.comensal; }).join(', ')) + ')</span>' + b('', r.esp) + '</div>' : '') +
+        '<input class="entrada" maxlength="300" placeholder="Nota (opcional)" aria-label="Nota" value="' + esc(r.nota || '') + '" onchange="A.notaFue(\'' + jsq(s.id) + '\',this.value)">' +
+        (r.por ? '<p class="sub peq" style="margin:6px 0 0">' + esc(r.por) + ' · ' + esc(momento(r.en)) + '</p>' : '') + '</div>';
+    });
     pintar(html);
   }
 
@@ -2635,7 +2719,8 @@
     html += cajaUnion(e);
     if (eventoConMenu(e) && !esSeguidor(e.id)) html += '<div class="btns-arriba"><button class="btn" onclick="A.ir(\'/cartel/' + jsq(e.id) + '\')">Cartel para la puerta</button>' +
       '<button class="btn sec" onclick="A.ir(\'/compras/' + jsq(e.id) + '\')">Lista de la compra</button>' +
-      '<button class="btn sec" onclick="A.ir(\'/hoja/' + jsq(e.id) + '\')">Hoja de cocina</button></div>';
+      '<button class="btn sec" onclick="A.ir(\'/hoja/' + jsq(e.id) + '\')">Hoja de cocina</button>' +
+      (puedoProveedores() && servidas(e.id).length ? '<button class="btn sec" onclick="A.ir(\'/pasar-hoja/' + jsq(e.id) + '\')">Cómo fue</button>' : '') + '</div>';
 
     var cam = cambiosEvento(e);
     if (cam.length) html += '<div class="avisos"><b>⚠︎ Ha cambiado en gestión:</b> ' + esc(cam.join(' · ')) +
@@ -2951,6 +3036,8 @@
     if (v.especiales.length) html += '<h3>Raciones especiales</h3><div class="tarjeta fina">' + v.especiales.map(function (es) {
       return '<div class="fila especial"><span class="izq"><b>' + esc(es.comensal) + '</b> → ' + es.platos.map(function (p) { return esc(p.nombre) + ' ' + iconosDe(p.alergenos, 'p'); }).join(' · ') + '</span><span class="der">1</span></div>';
     }).join('') + '</div>';
+    var r = realDe(s); if (hayReal(r)) html += '<h3>Cómo fue</h3><div class="tarjeta fina">' + (r.n != null ? '<div class="fila"><span class="izq">Comieron</span><span class="der">' + num(r.n) + '</span></div>' : '') +
+      v.filas.filter(function (x) { return (r.p || {})[x.id]; }).map(function (x) { return '<div class="fila"><span class="izq">' + esc(x.nombre) + '</span><span class="der">' + MARCAS.filter(function (m) { return m[0] === r.p[x.id]; })[0][1] + '</span></div>'; }).join('') + (r.nota ? '<p class="sub">' + esc(r.nota) + '</p>' : '') + '</div>';
     pintar(html);
   }
 
@@ -3103,8 +3190,8 @@
       (av.length ? '<div class="avisos">' + av.map(function (t) { return '<div>⚠︎ ' + esc(t) + '</div>'; }).join('') + '</div>' : '') +
       '<div class="fila-btns" style="margin-top:0"><button class="btn" onclick="A.imprimir()">Imprimir / Guardar PDF</button>' +
       (bloq ? '' : '<button class="btn ' + (cartelEdicion ? 'ok' : 'sec') + '" onclick="A.personalizar()">' + (cartelEdicion ? 'Terminar de personalizar' : 'Personalizar') + '</button>') + '</div>' +
-      '<label class="check"><input type="checkbox" id="kServ"' + (estado.hojaServ === false ? '' : ' checked') + '> Imprimir también la hoja de servicio para la cocina, en página aparte</label>' +
-      '<button class="enlace" style="padding:4px 0" onclick="A.imprimirServicio()">Imprimir solo la hoja de servicio</button>';
+      '<label class="check"><input type="checkbox" id="kServ"' + (estado.hojaServ === false ? '' : ' checked') + '> Imprimir también la hoja de cocina, en página aparte</label>' +
+      '';
     if (cartelEdicion) {
       html += '<div class="tarjeta fina panel-cartel">' +
         '<p class="sub peq" style="margin-top:0">Toca cualquier texto del cartel para cambiarlo. Si lo dejas vacío, vuelve al original. Los platos y sus alérgenos no se cambian aquí: el nombre del plato solo cambia en el cartel.</p>' +
@@ -3118,30 +3205,12 @@
         '<button class="btn borde" onclick="A.cartelPorDefecto(\'' + jsq(eid) + '\')">Guardar como formato por defecto</button></div></div>';
     }
     html += '<div id="kAviso" class="avisos" hidden></div></div>';
-    html += '<div class="a4-marco" id="a4Marco"><div class="a4' + (cartelEdicion ? ' editando' : '') + (cartelEdicion && estado.verNotasVacias !== false ? ' ver-notas' : '') + '" id="a4" style="--k-color:' + esc(k.color) + ';--k-esc:' + (k.escala / 100) + '">' + htmlCartel(e, k) + '</div></div>' + '<div id="hsCaja">' + htmlHojaServicio(e) + '</div>';
+    html += '<div class="a4-marco" id="a4Marco"><div class="a4' + (cartelEdicion ? ' editando' : '') + (cartelEdicion && estado.verNotasVacias !== false ? ' ver-notas' : '') + '" id="a4" style="--k-color:' + esc(k.color) + ';--k-esc:' + (k.escala / 100) + '">' + htmlCartel(e, k) + '</div></div>' + '<div id="hsCaja">' + htmlHojaCocina(e) + '</div>';
     pintar(html);
     document.body.classList.toggle('sin-servicio', estado.hojaServ === false);
     $('#kServ').onchange = function () { estado.hojaServ = this.checked; document.body.classList.toggle('sin-servicio', !this.checked); };
     if (cartelEdicion) enlazarCartel(eid);
     ajustarCartel();
-  }
-
-  /** 0.13.0 · Hoja de servicio: papel para apuntar en la cocina cuántos comieron y qué sobró o faltó. La supervisora lo pasará a la app (fase 2). */
-  function htmlHojaServicio(e) {
-    var c = '<td class="hs-c"><i></i></td>', tres = c + c + c, dia = '';
-    var fila = function (n) { return '<tr><td>' + n + '</td>' + tres + '</tr>'; };
-    var h = serviciosDe(e.id).filter(esComida).map(function (s) {
-      var v = vistaServicio(s), l = v.filas.map(function (x) { return fila(esc(x.nombre)); }), cod = (s.especiales || []).map(function (x) { return x.comensal; });
-      while (l.length < 3 && !v.filas.length) l.push(fila('<span class="hs-hueco"></span>'));
-      if (cod.length) l.push(fila('Raciones especiales (' + esc(cod.join(', ')) + ')'));
-      var d = s.fecha !== dia ? '<h2 class="hs-dia">' + esc(cap(fechaLarga(s.fecha))) + '</h2>' : ''; dia = s.fecha;
-      return '<section class="hs-serv">' + d + '<div class="hs-cab"><b>' + turnoN(s.turno) + '</b><span>Previstas: <b>' + (paxTxt(s) || num(v.cerrado && s.foto ? s.foto.racionesServicio : racionesServicio(s)) + ' raciones') + '</b></span><span>Comieron: <i class="hs-raya"></i></span><span class="hs-todo"><i></i> Todo justo</span></div>' +
-        '<table class="hs-t"><thead><tr><th>Plato</th><th>Sobró</th><th>Justo</th><th>Faltó</th></tr></thead><tbody>' + l.join('') + '</tbody></table><div class="hs-nota">Nota:</div></section>';
-    }).join('');
-    return '<div class="hs-hoja"><header class="hs-tit"><h1>Hoja de servicio</h1><div>' + esc(nombreEv(e)) + ' · ' + esc(rango(e)) + '</div></header>' +
-      '<p class="hs-ayuda">Si todo fue bien, basta con marcar «Todo justo». Si no, marca los platos que sobraron o faltaron. Al acabar, dásela a la supervisora.</p>' +
-      (h || '<p>Este evento no tiene comidas ni cenas.</p>') +
-      '<footer class="hs-pie"><span>Rellenada por: <i class="hs-raya larga"></i></span><span>Impresa el ' + esc(fechaCorta(hoyT())) + '</span></footer></div>';
   }
 
   /** 0.10.0: nombre de un plato detrás de «y»: en minúscula, salvo siglas. */
@@ -3351,6 +3420,7 @@
     if (p.notas) html += '<div class="tarjeta fina"><b>Notas</b><div class="sub">' + esc(p.notas) + '</div></div>';
     html += '<div class="sub" style="margin-bottom:12px">' + esc(ultimaVez(p.id).txt) + ' · Margen de compra: ' + (p.margen != null ? p.margen : margenGen) + ' %' + (p.margen != null ? ' (propio)' : ' (general)') + '</div>';
     var cp = costePlato(p); if (cp.n && cp.faltan < cp.n) html += '<div class="sub" style="margin:-6px 0 12px">Coste por adulto: <b>' + (cp.faltan ? 'al menos ' : '') + cp.coste.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €</b>' + (cp.faltan ? ' · ' + plural(cp.faltan, 'ingrediente', 'ingredientes') + ' sin precio' : '') + '</div>';
+    var sal = comoSalen()[p.id]; if (sal) html += '<div class="tarjeta fina"><b>Cómo sale</b><div class="sub">' + esc(txtSale(sal)) + '</div>' + (proponeSale(sal) ? '<div class="sub"><b>' + esc(proponeSale(sal)) + '</b></div>' : '') + '</div>';
     html += '<div class="fila-btns"><button class="btn borde" onclick="A.duplicar(\'' + jsq(p.id) + '\')">Duplicar (para variante)</button>' +
       '<button class="btn peligro" onclick="A.borrarPlato(\'' + jsq(p.id) + '\')">Eliminar</button></div>';
     pintar(html);
@@ -5435,7 +5505,7 @@
     // ---------- Estadísticas ----------
     var per = periodoActual();
     var anios = {};
-    evVivos.forEach(function (e) { anios[e.entrada.slice(0, 4)] = 1; });
+    eventosTodos().forEach(function (e) { anios[e.entrada.slice(0, 4)] = 1; });
     anios[hoy.slice(0, 4)] = 1;
     html += '<h3>Estadísticas</h3><div class="tarjeta fina"><div class="chips">' + [['mes', 'Este mes'], ['trimestre', 'Trimestre'], ['anio', 'Año'], ['todo', 'Todo']].map(function (x) {
       return '<button class="chip' + (estado.periodo === x[0] ? ' activo' : '') + '" onclick="A.periodo(\'' + x[0] + '\')">' + x[1] + '</button>';
@@ -5472,6 +5542,15 @@
     if (olvid.length) html += '<div class="tarjeta fina"><h2 class="g-t">Platos olvidados (más de 2 meses sin servir)</h2>' + olvid.map(function (x) {
       return '<div class="fila toca" onclick="A.ir(\'/plato/' + jsq(x.p.id) + '\')"><span class="izq">' + esc(x.p.nombre) + '</span><span class="sub">' + esc(x.u.txt) + '</span></div>';
     }).join('') + '</div>';
+
+    // 0.14.0: lo que se apuntó al servir
+    var sale = comoSalen(per.desde, per.hasta), nAp = servs.filter(function (s) { return hayReal(realDe(s)); }).length;
+    if (nAp) {
+      var dif = 0, conN = 0; servs.forEach(function (s) { var r = realDe(s); if (r && r.n != null) { conN++; dif += r.n - paxServ(s).n; } });
+      var lista = Object.keys(sale).filter(function (k) { return sale[k].s || sale[k].f; }).sort(function (a, b) { return (sale[b].s + sale[b].f) - (sale[a].s + sale[a].f); }).slice(0, 8);
+      html += '<div class="tarjeta fina"><h2 class="g-t">Cómo fue al servir</h2><p class="sub peq">' + plural(nAp, 'comida apuntada', 'comidas apuntadas') + ' de ' + servs.length + (conN ? ' · comieron ' + (dif ? num(Math.abs(dif)) + (dif < 0 ? ' menos' : ' más') + ' de lo previsto' : 'los previstos') : '') + '</p>' +
+        (lista.length ? lista.map(function (k) { return '<div class="fila toca" onclick="A.ir(\'/plato/' + jsq(k) + '\')"><span class="izq">' + esc(nombrePlato(k)) + '<br><span class="sub">' + esc(txtSale(sale[k])) + '</span></span></div>'; }).join('') : '<p class="sub">Ningún plato sobró ni faltó.</p>') + '</div>';
+    }
 
     var alerg = {};
     Datos.lista('comensales').forEach(function (c) { var e = evento(c.evento); if (!e || e.entrada < per.desde || e.entrada > per.hasta) return; (c.alergias || []).forEach(function (a) { alerg[a] = (alerg[a] || 0) + 1; }); });
@@ -7633,12 +7712,10 @@
       if (cartelEdicion) { cartelEdicion = false; render(); }
       setTimeout(function () { try { window.print(); } catch (e) { toast('Este visor no permite imprimir: abre la app en el navegador'); } }, 150);
     },
-    imprimirServicio: function () {
-      document.body.classList.add('solo-servicio');
-      var fin = function () { document.body.classList.remove('solo-servicio'); window.removeEventListener('afterprint', fin); };
-      window.addEventListener('afterprint', fin);
-      A.imprimir();
-    },
+    comoFue: function (sid, k, m) { var s = servicio(sid), r = realDe(s) || {}; r.p = r.p || {}; if (!k) r.esp = r.esp === m ? '' : m; else if (r.p[k] === m) delete r.p[k]; else r.p[k] = m; ponerReal(sid, r); renderQuieto(); },
+    todoJusto: function (sid) { var s = servicio(sid), r = realDe(s) || {}, v = vistaServicio(s); r.p = {}; v.filas.forEach(function (x) { r.p[x.id] = 'j'; }); r.esp = v.especiales.length ? 'j' : ''; ponerReal(sid, r); renderQuieto(); },
+    comieron: function (sid, v) { var r = realDe(servicio(sid)) || {}, n = Math.round(Number(v)); if (String(v).trim() === '' || isNaN(n) || n < 0) delete r.n; else r.n = Math.min(999, n); ponerReal(sid, r); renderQuieto(); },
+    notaFue: function (sid, v) { var r = realDe(servicio(sid)) || {}; r.nota = String(v).trim().slice(0, 300); ponerReal(sid, r); renderQuieto(); },
     gestorEsCorrecto: function () {
       if (!esAdmin()) { toast('Lo aplica administración.'); return; }
       var p = problemaGestor(), al = alergiasPerdidas();

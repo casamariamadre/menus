@@ -257,10 +257,27 @@
       return [];
     }
   }
+  // 0.14.0: con dos pestañas abiertas, cada una conserva en la cola guardada los cambios de la otra (los que no ha visto nunca)
+  var vistosCola = {};
+  function verCola(lista) { lista.forEach(function (c) { vistosCola[c.idCambio] = 1; }); return lista; }
+  var tRepaso = null;
+  function colaConAjenos(lista) { return modoHoja() ? leerColaLocal().filter(function (c) { return c && !vistosCola[c.idCambio]; }).concat(lista) : lista; }
+  function idsCola(l) { return l.map(function (c) { return c.idCambio; }).sort().join(); }
   function escribirColaLocal(lista) {
-    try { localStorage.setItem(claveCola(), JSON.stringify(lista)); }
+    verCola(lista);
+    try { localStorage.setItem(claveCola(), JSON.stringify(colaConAjenos(lista))); }
     catch (e) { if (typeof avisoEspacio === 'function') avisoEspacio(); }   // 0.6.0: antes fallaba en silencio
   }
+  // Si escriben a la vez, una puede pisar a la otra: cuando otra pestaña toca la cola, se repasa y solo se escribe si falta algo mío o sobra algo ya enviado.
+  function repasarCola() {
+    if (!sesion || !modoHoja()) return;
+    var l = leerColaLocal(), quiero = colaConAjenos(cola);
+    if (idsCola(l) !== idsCola(quiero)) escribirColaLocal(cola);
+  }
+  if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('storage', function (e) {
+    if (e.key !== claveCola()) return;
+    clearTimeout(tRepaso); tRepaso = setTimeout(repasarCola, 150 + Math.random() * 700);
+  });
 
   /**
    * Añade un cambio a la cola persistente (PREFIJO + 'cola').
@@ -367,17 +384,54 @@
   function guardarCopiaLocalYa() {
     clearTimeout(tGuardar); tGuardar = null;
     if (!D) return;
-    try { localStorage.setItem(claveDatos(), JSON.stringify(D)); avisadoEspacio = false; }
+    var t = JSON.stringify(D);
+    guardarEnBase(t).then(function () { avisadoEspacio = false; quitarClave(claveDatos()); }, function () { guardarEnSimple(t); });
+  }
+  /** 0.14.0: al cerrar, la base puede no llegar a guardar lo último. Los cambios están en la cola; lo propio de este aparato (pequeño) se deja aquí. */
+  function clavePref() { return prefijo() + 'aparato'; }
+  function guardarPreferencias() { if (!modoHoja() || !sesion || !D) return; try { localStorage.setItem(clavePref(), JSON.stringify(D.meta)); } catch (e) { /* nada */ } }
+  function guardarEnSimple(t) {
+    if (!sesion) return;
+    try { localStorage.setItem(claveDatos(), t); avisadoEspacio = false; }
     catch (e) { avisoEspacio(); }
   }
+  // ----- 0.14.0 · La copia de los datos va en la base del navegador (IndexedDB), con mucho más sitio -----
+  // Antes iba en localStorage (unos 2,5 millones de letras en iPhone, compartidos con las demás apps de la casa). Solo se usa una base propia, «<prefijo>datos».
+  // Si el navegador no la deja usar, se sigue guardando como antes. La sesión y la cola de cambios siguen en localStorage.
+  var base = null;
+  function abrirBase() {
+    if (base) return base;
+    base = new Promise(function (bien, mal) {
+      var t = setTimeout(function () { mal(new Error('sin respuesta')); }, 2500);
+      try {
+        var q = indexedDB.open(prefijo() + 'datos', 1);
+        q.onupgradeneeded = function () { q.result.createObjectStore('copia'); };
+        q.onsuccess = function () { clearTimeout(t); q.result.onversionchange = function () { q.result.close(); base = null; }; bien(q.result); };
+        q.onerror = q.onblocked = function () { clearTimeout(t); mal(q.error || new Error('no disponible')); };
+      } catch (e) { clearTimeout(t); mal(e); }
+    });
+    return base;
+  }
+  function enBase(modo, fn) {
+    return abrirBase().then(function (b) {
+      return new Promise(function (bien, mal) {
+        var tx = b.transaction('copia', modo), r = fn(tx.objectStore('copia'));
+        tx.oncomplete = function () { bien(r && r.result); };
+        tx.onerror = tx.onabort = function () { mal(tx.error || new Error('no se ha guardado')); };
+      });
+    });
+  }
+  function guardarEnBase(t) { return enBase('readwrite', function (a) { return a.put(t, 'datos'); }); }
+  function leerDeBase() { return enBase('readonly', function (a) { return a.get('datos'); }).then(function (t) { return typeof t === 'string' ? t : null; }, function () { return null; }); }
+  function vaciarBase() { return enBase('readwrite', function (a) { return a.delete('datos'); }).then(null, function () { /* sin base */ }); }
   function avisoEspacio() {
     if (avisadoEspacio) return;
     avisadoEspacio = true;
     avisar('aviso', { texto: 'La memoria de este navegador está llena: la copia de Menús en este aparato no se ha podido guardar. Lo ya enviado está a salvo en la hoja; no cierres la app con cambios pendientes y avisa a administración.', error: true });
   }
   if (typeof window !== 'undefined' && window.addEventListener) {
-    window.addEventListener('pagehide', function () { if (tGuardar) guardarCopiaLocalYa(); });
-    document.addEventListener('visibilitychange', function () { if (document.hidden && tGuardar) guardarCopiaLocalYa(); });
+    window.addEventListener('pagehide', function () { if (tGuardar) { guardarPreferencias(); guardarCopiaLocalYa(); } });
+    document.addEventListener('visibilitychange', function () { if (document.hidden && tGuardar) { guardarPreferencias(); guardarCopiaLocalYa(); } });
   }
   function asegurarColPuente(d) {
     COL_PUENTE.forEach(function (k) { d[k] = d[k] || []; });
@@ -689,9 +743,14 @@
     iniciar: function (cb) {
       sesion = leerSesion();
       if (sesion && !sesion.token) sesion = null;
-      var d = null, t = null;
+      var t = null;
       try { t = localStorage.getItem(claveDatos()); } catch (e) { /* sin almacenamiento */ }
       guardarAnteriorSiHace(t);
+      // 0.14.0: la copia está en la base; si hay una en localStorage es de una versión anterior (o la base falló) y es la más reciente
+      if (t) this.arrancar(t, cb); else leerDeBase().then(function (x) { AlmacenRemoto.arrancar(x, cb); });
+    },
+    arrancar: function (t, cb) {
+      var d = null;
       if (t) { try { d = JSON.parse(t); } catch (e) { d = null; } }
       // Solo vale una copia que venga de la hoja (no la de los datos de ejemplo).
       if (d && d.remoto && sesion) {
@@ -702,8 +761,11 @@
       var disp = null;
       try { var viejo = t ? JSON.parse(t) : null; disp = viejo && viejo.meta ? viejo.meta.dispositivo : null; } catch (e) { disp = null; }
       D = d ? asegurarColPuente(d) : datosVacios(disp);
+      try { var pref = d && localStorage.getItem(clavePref()); if (pref) D.meta = Object.assign({}, D.meta, JSON.parse(pref)); } catch (e) { /* nada */ }
+      quitarClave(clavePref());
       asegurarDispositivo(D);
-      cola = leerColaLocal();
+      cola = verCola(leerColaLocal());
+      cola.forEach(function (c) { if (c.coleccion !== 'eventos' && c.registro) ponerRegistroLocal(c.coleccion, clonar(c.registro)); });   // 0.14.0: lo último hecho sin enviar, encima de la copia
       R.cargado = !!(d && d.remoto && d.remoto.servidor);
       VER++;
       if (cb) cb();
@@ -982,6 +1044,8 @@
     /** 0.6.0: este aparato tiene el turno de sincronizar con el gestor (solo uno a la vez). */
     soySincro: function () { return !modoHoja() || R.soySincro; },
     guardarAhora: function () { if (tGuardar) guardarCopiaLocalYa(); },
+    /** 0.14.0: texto de la copia guardada en este aparato (para comprobar). */
+    copiaGuardada: function () { var t = null; try { t = localStorage.getItem(claveDatos()); } catch (e) { /* nada */ } return t ? Promise.resolve(t) : leerDeBase(); },
 
     // ----- Modo hoja (A2) -----
     modoHoja: modoHoja,
@@ -1037,6 +1101,8 @@
         quitarClave(claveSesion());               // solo las claves de esta app
         quitarClave(claveDatos());
         quitarClave(claveCola());
+        quitarClave(clavePref());
+        vaciarBase();
         D = datosVacios(disp);
         memoria = null; VER++; clearTimeout(tGuardar); tGuardar = null;
         R.cargado = false;
