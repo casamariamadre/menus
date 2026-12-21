@@ -996,3 +996,6 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
 /* 0.15.2 · Turnos: lo que queda después del periodo elegido */
 .mas-tarde { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; margin: 12px 0 0; padding: 10px 14px; background: none; border: 1.5px dashed var(--linea); border-radius: 12px; color: var(--texto); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .mas-tarde .vt { flex: none; color: var(--pri); font-weight: 700; }
+/* 0.15.3 · hoja de cocina: el día nunca se queda solo al pie de la página */
+.hc-dia-bl { break-inside: avoid; page-break-inside: avoid; }
+.hc-dia-bl > .hc-serv { margin-bottom: 8px; }

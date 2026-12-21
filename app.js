@@ -2680,7 +2680,8 @@
     })();
     var diaAnt = '';
     serviciosDe(e.id).forEach(function (s) {
-      if (s.fecha !== diaAnt) { html += '<div class="hc-dia">' + cap(fechaLarga(s.fecha)) + '</div>'; diaAnt = s.fecha; }
+      var nuevoDia = s.fecha !== diaAnt;   // 0.15.3: el día va en un bloque con su primera comida o cena, para que no se quede solo al pie (Safari no respeta break-after)
+      if (nuevoDia) { html += '<div class="hc-dia-bl"><div class="hc-dia">' + cap(fechaLarga(s.fecha)) + '</div>'; diaAnt = s.fecha; }
       var v = vistaServicio(s), et = (s.turno === 'comida' || s.turno === 'cena') ? estadoTurno(s.id) : null;
       var coc = !et ? '' : et.estado === 'libre' ? '<span class="hc-falta">Sin cocinera</span>' : esc(et.turnos.map(function (t) { return t.nombre; }).join(' y ')) + (et.estado === 'confirmado' ? '' : ' (sin confirmar)');
       var ay = et && ayudaDe(s.id), aten = et && ayudaHecha(s.id);
@@ -2708,7 +2709,7 @@
       if (dudC.length) html += '<div class="hc-linea hc-aviso">⚠︎ Sin confirmar, no servir hasta mirar la etiqueta → ' + esc(dudC.join(' · ')) + '</div>';
       if (choques.length) html += '<div class="hc-linea hc-aviso">⚠︎ ' + esc(choques.join(' · ')) + '</div>';
       if (!v.cerrado && v.filas.length) html += '<button class="btn mini sec no-imprimir" style="margin-top:8px" onclick="A.ir(\'/imprimir-receta/' + jsq(s.id) + '\')">Ver e imprimir las recetas</button>';
-      html += '<div class="hc-notas">Notas / extras:' + (re.nota ? ' <b>' + esc(re.nota) + '</b>' : '') + '</div></div>';
+      html += '<div class="hc-notas">Notas / extras:' + (re.nota ? ' <b>' + esc(re.nota) + '</b>' : '') + '</div></div>' + (nuevoDia ? '</div>' : '');
     });
     html += '<div class="hs-pie"><span>Al acabar, marca cómo fue (si todo fue bien, basta con «Todo justo») y dásela a la supervisora.</span><span>Rellenada por: <i class="hs-raya larga"></i></span></div>';
     html += '<div class="hc-pie">Los alérgenos salen de los ingredientes del catálogo. Comprueba siempre la etiqueta del producto.</div></div>';
