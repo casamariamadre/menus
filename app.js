@@ -2663,7 +2663,7 @@
   /** La hoja de cocina: la información de cada comida y, desde la 0.14.0, las casillas para apuntar cómo fue. Sale también con el cartel. */
   function htmlHojaCocina(e) {
     var hor = Datos.horarios() || {}, com = comensalesDe(e.id), html = '';
-    html += '<div class="hoja-cocina"><div class="hc-cab"><div><div class="hc-t">Hoja de cocina</div><div class="hc-g">' + esc(nombreEv(e)) + '</div>' + (nombreEv(e) !== e.grupo ? '<div class="hc-s">' + esc(e.grupo) + '</div>' : '') +
+    html += '<div class="hoja-cocina hc-cocina"><div class="hc-cab"><div><div class="hc-t">Hoja de cocina</div><div class="hc-g">' + esc(nombreEv(e)) + '</div>' + (nombreEv(e) !== e.grupo ? '<div class="hc-s">' + esc(e.grupo) + '</div>' : '') +
       '<div class="hc-s">' + cap(fechaLarga(e.entrada)) + (e.salida !== e.entrada ? ' → ' + fechaLarga(e.salida) : '') + ' · ' + e.personas + ' personas' +
       (e.horaConfirmada === false ? ' · <b>hora por confirmar</b>' : '') + '</div></div><div class="hc-fecha">Impresa el ' + esc(fechaCorta(hoyT())) + '</div></div>';
     html += '<div class="hc-al"><b>Alergias del grupo:</b> ' + (com.length ? com.map(function (c) { return '<span class="hc-com"><b>' + esc(c.cod) + '</b> ' + esc(textoAlComensal(c)) + (c.evN ? ' <i>(' + esc(c.evN) + ')</i>' : '') + '</span>'; }).join('') : 'ninguna') + '</div>';

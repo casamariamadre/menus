@@ -999,3 +999,30 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
 /* 0.15.3 · hoja de cocina: el día nunca se queda solo al pie de la página */
 .hc-dia-bl { break-inside: avoid; page-break-inside: avoid; }
 .hc-dia-bl > .hc-serv { margin-bottom: 8px; }
+/* 0.15.4 · hoja de cocina impresa: medidas en pt y mm (texto 10,5 pt) y sin agrandar en el iPhone */
+@media print {
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  .hc-cocina { width: 186mm; max-width: none; font-size: 10.5pt !important; line-height: 1.3; }
+  .hc-cocina .hc-cab { padding-bottom: 2mm; margin-bottom: 2mm; border-bottom-width: 1.5pt; }
+  .hc-cocina .hc-t { font-size: 9pt; }
+  .hc-cocina .hc-g { font-size: 14pt; }
+  .hc-cocina .hc-s, .hc-cocina .hc-fecha { font-size: 9.5pt; }
+  .hc-cocina .hc-al { margin: 1.5mm 0 2.5mm; }
+  .hc-cocina .hc-dia { font-size: 12pt; margin: 3.5mm 0 1.5mm; }
+  .hc-cocina .hc-serv, .hc-cocina .hc-dia-bl > .hc-serv { padding: 2mm 2.5mm; margin-bottom: 2mm; border-radius: 1.5mm; border-width: .75pt; }
+  .hc-cocina .hc-serv-cab b { font-size: 12pt; }
+  .hc-cocina .hc-mod { font-size: 9pt; padding: 0 2mm; }
+  .hc-cocina .hc-linea { margin-top: 1mm; }
+  .hc-cocina .hc-tabla { margin-top: 1.5mm; }
+  .hc-cocina .hc-tabla td { padding: 1mm; }
+  .hc-cocina .hc-curso { width: 18mm; font-size: 9pt; }
+  .hc-cocina .hc-als { font-size: 9pt; }
+  .hc-cocina .hs-t th { font-size: 8.5pt; padding: .5mm; }
+  .hc-cocina .hs-c { width: 12mm; }
+  .hc-cocina .hs-todo i, .hc-cocina .hs-c i { width: 4mm; height: 4mm; border-width: 1pt; border-radius: .8mm; font: 700 9pt/1 sans-serif; }
+  .hc-cocina .hs-raya { width: 16mm; height: 4.5mm; }
+  .hc-cocina .hs-raya.larga { width: 45mm; }
+  .hc-cocina .hc-notas { margin-top: 2mm; min-height: 8mm; font-size: 9pt; }
+  .hc-cocina .hs-pie { margin-top: 3mm; font-size: 9.5pt; }
+  .hc-cocina .hc-pie { margin-top: 3mm; font-size: 8.5pt; }
+}
