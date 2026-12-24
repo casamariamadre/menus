@@ -993,6 +993,22 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
   #hsCaja .hoja-cocina { padding: 0; border-radius: 0; font-size: 11pt; }
 }
 .noche summary { cursor: pointer; min-height: 32px; } .noche ul { margin: 6px 0 0; padding-left: 18px; } .noche li { margin-bottom: 4px; overflow-wrap: anywhere; }
+/* 0.16.0 · pantallas más cortas y botones cómodos */
+.fam-eleg summary, .pleg summary { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; list-style: none; }
+.fam-eleg summary::-webkit-details-marker, .pleg summary::-webkit-details-marker, .mas-acc summary::-webkit-details-marker { display: none; }
+.fam-eleg summary::before, .pleg summary::before { content: '▸'; width: 14px; flex: none; color: var(--pri); }
+.fam-eleg[open] > summary::before, .pleg[open] > summary::before { content: '▾'; }
+.fam-eleg summary b { flex: 1; min-width: 0; } .pleg summary .izq { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fam-eleg { padding-top: 2px; padding-bottom: 2px; margin-bottom: 8px; }
+.mas-acc summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border: 1.5px solid var(--linea); border-radius: 10px; font-size: 14px; font-weight: 600; box-sizing: border-box; }
+.mas-acc summary::after { content: '▾'; margin-left: 8px; color: var(--pri); }
+.mas-acc[open] { flex: 1 0 100%; } .mas-acc .btns-arriba { margin: 10px 0 0; }
+body.dedo .chip, body.dedo .btn.mini, body.dedo .enlace, body.dedo .sel-al button, body.dedo .fila .entrada, body.dedo label.check { min-height: 44px !important; }
+body.dedo .chip { min-width: 48px; justify-content: center; }
+body.dedo #vista .quitar { width: 44px; height: 44px; } body.dedo .enlace.ing-al { display: inline-flex; align-items: center; }
+body.dedo .nueva-op { margin: -10px 0 8px; }
+body:has(#modal:not([hidden]) :is(#agOk, #atOk)) .version-nueva { z-index: 51; }
+#modal:has(#agOk, #atOk) .modal-caja { max-height: calc(100vh - 130px); max-height: calc(100dvh - 130px); }
 /* 0.15.2 · Turnos: lo que queda después del periodo elegido */
 .mas-tarde { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; margin: 12px 0 0; padding: 10px 14px; background: none; border: 1.5px dashed var(--linea); border-radius: 12px; color: var(--texto); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .mas-tarde .vt { flex: none; color: var(--pri); font-weight: 700; }
@@ -1026,14 +1042,7 @@ body.saliendo #vista { opacity: .35; pointer-events: none; }
   .hc-cocina .hs-pie { margin-top: 3mm; font-size: 9.5pt; }
   .hc-cocina .hc-pie { margin-top: 3mm; font-size: 8.5pt; }
 }
-/* 0.15.5 · Pasar factura */
-.pleg summary { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; list-style: none; }
-.pleg summary::-webkit-details-marker { display: none; }
-.pleg summary::before { content: '▸'; width: 14px; flex: none; color: var(--pri); }
-.pleg[open] > summary::before { content: '▾'; }
-.pleg summary .izq { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-body.dedo .chip, body.dedo .btn.mini, body.dedo .enlace, body.dedo .sel-al button, body.dedo label.check { min-height: 44px !important; }
-body.dedo .chip { min-width: 48px; justify-content: center; }
+/* 0.17.0 · Pasar factura */
 .fac-prov { background: var(--pri-suave); }
 .fac-cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .fac-cab b { font-size: 17px; min-width: 0; overflow-wrap: anywhere; }
 .fac-fecha { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 600; font-size: 14px; } .fac-fecha .entrada { width: 165px; flex: none; }
