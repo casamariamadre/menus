@@ -1216,7 +1216,7 @@
     document.body.classList.remove('modo-cartel'); document.body.classList.remove('cartel-varias'); document.body.classList.remove('sin-servicio');
     document.body.classList.remove('modo-hoja');
     document.body.classList.remove('modo-compra');
-    document.body.classList.remove('modo-hermanas');
+    document.body.classList.remove('modo-hermanas'); document.body.classList.remove('dedo');
     document.body.removeAttribute('data-vista');
     if (HOJA) {
       var dentro = Datos.haySesion();
@@ -1273,6 +1273,7 @@
         case 'categorias': marcarMenu('mas'); vCategorias(); break;
         case 'duplicados': marcarMenu('mas'); vDuplicados(); break;
         case 'familias': marcarMenu('mas'); vFamilias(); break;
+        case 'factura': marcarMenu('compras'); vFactura(a, b); break;   // 0.15.5
         case 'proveedores': marcarMenu('mas'); vProveedores(); break;
         case 'alergenos': marcarMenu('mas'); vAlPorConfirmar(); break;
         case 'alergenos-tabla': marcarMenu('mas'); vAlTabla(); break;
@@ -4206,13 +4207,13 @@
   // ---------- Categorías de ingredientes (0.5.7) ----------
   function vProveedores() {
     titulo('Proveedores', '/mas');
-    var l = proveedoresLista(), ings = Datos.lista('ingredientes'), ed = puedoProveedores();
+    var l = proveedoresLista(), ings = Datos.lista('ingredientes'), ed = puedoProveedores(), cuenta = cuentaPorProv();
     var html = ed ? '<div class="btns-arriba"><button class="btn" onclick="A.ir(\'/proveedor/nuevo\')">+ Nuevo proveedor</button></div>' : '';
     var sinProv = ings.filter(function (i) { return !i.proveedor; }).length;
     if (sinProv) html += '<p class="sub">' + plural(sinProv, 'ingrediente no tiene', 'ingredientes no tienen') + ' proveedor: se elige en la ficha de cada uno.</p>';
     if (!l.length) html += '<div class="vacio">Aún no hay proveedores.</div>';
     html += l.map(function (p) {
-      var n = ings.filter(function (i) { return i.proveedor === p.id; }).length;
+      var n = cuenta[p.id] || 0;
       var tel = function (t) { return t ? '<a href="tel:' + esc(String(t).replace(/[^0-9+]/g, '')) + '" onclick="event.stopPropagation()">' + esc(t) + '</a>' : ''; };
       return '<div class="tarjeta toca prov' + (p.activo === false ? ' inactivo' : '') + '" onclick="A.ir(\'/proveedor/' + jsq(p.id) + '\')"><b>' + esc(p.nombre) + '</b>' + (p.activo === false ? ' <span class="etiqueta">inactivo</span>' : '') +
         (p.localidad ? ' <span class="sub peq">· ' + esc(p.localidad) + '</span>' : '') +
@@ -4226,7 +4227,7 @@
     var p = id === 'nuevo' ? null : Datos.uno('proveedores', id);
     if (id !== 'nuevo' && !p) { ir('/proveedores'); return; }
     titulo(p ? p.nombre : 'Nuevo proveedor', '/proveedores');
-    var ed = puedoProveedores();
+    var ed = puedoProveedores(), deFac = /^\/factura/.test(anterior() || '');   // 0.15.5: se llega desde una factura
     var C = [['nombre', 'Empresa', 'Hnos. García Molinero'], ['localidad', 'Localidad', 'Guadalajara'], ['contacto', 'Contacto', 'Nombre de quien nos atiende'],
       ['telefono', 'Teléfono', ''], ['telefono2', 'Teléfono 2', ''], ['correo', 'Correo', ''], ['direccion', 'Dirección', ''], ['web', 'Web', ''],
       ['plazoEntrega', 'Plazo de entrega', '48 h'], ['pedidoMinimo', 'Pedido mínimo', '']];
@@ -4234,23 +4235,249 @@
     var s = A._prov;
     var cats = categorias().concat(['Congelados']).concat(s.sec.filter(function (x) { return categorias().indexOf(x) < 0 && x !== 'Congelados'; }));
     var sel = function (k, ops, v) { return '<select class="entrada" id="pv_' + k + '"' + (ed ? '' : ' disabled') + '><option value="">—</option>' + ops.map(function (o) { return '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>'; };
-    var html = (ed ? guardarFijo('A.guardarProv()', 'pvErr') : '') + '<div class="tarjeta">' + C.map(function (c) {
+    var fijo = guardarFijo('A.guardarProv()', 'pvErr'), corte = deFac && !p;
+    if (corte) fijo = fijo.replace('>Guardar<', '>Guardar y seguir con la factura<');
+    else if (ed && p && !deFac) fijo = fijo.replace('</button>', '</button><button class="btn sec" onclick="A.ir(\'/factura/' + jsq(p.id) + '\')">Pasar factura</button>');
+    var campoP = function (c) {
       return '<label class="campo"><span>' + c[1] + '</span><input class="entrada" id="pv_' + c[0] + '" value="' + esc(p && p[c[0]] != null ? p[c[0]] : '') + '" placeholder="' + esc(c[2]) + '"' + (ed ? '' : ' disabled') + '></label>';
-    }).join('') +
+    }, basico = function (c) { return ['nombre', 'contacto', 'telefono', 'correo'].indexOf(c[0]) >= 0; };
+    // Desde una factura, un proveedor nuevo: lo básico a la vista y el resto plegado
+    var html = (ed ? fijo : '') + (corte ? '<div class="tarjeta">' + C.filter(basico).map(campoP).join('') + '</div><details class="tarjeta fina pleg"><summary><span class="izq"><b>Más datos</b><br><span class="sub">Se pueden completar después</span></span></summary><div style="padding-top:8px">' + C.filter(function (c) { return !basico(c); }).map(campoP).join('')
+      : '<div class="tarjeta">' + C.map(campoP).join('')) +
       '<div class="dos"><label class="campo"><span>Cómo pedimos</span>' + sel('canal', CANALES, p && p.canal) + '</label><label class="campo"><span>Día de pedido</span>' + sel('diaPedido', DIAS_PEDIDO, p && p.diaPedido) + '</label></div>' +
       '<label class="campo"><span>Qué nos sirve</span></label><div class="chips" style="margin-bottom:12px">' + cats.map(function (c) {
         return '<button class="chip' + (s.sec.indexOf(c) >= 0 ? ' activo' : '') + '"' + (ed ? ' onclick="A.provSec(\'' + jsq(c) + '\')"' : ' disabled') + '>' + esc(c) + '</button>';
       }).join('') + '</div>' +
       '<label class="campo"><span>Notas</span><textarea class="entrada" id="pv_notas" rows="3"' + (ed ? '' : ' disabled') + '>' + esc(p && p.notas || '') + '</textarea></label>' +
-      '<label class="check"><input type="checkbox" id="pv_activo" ' + (!p || p.activo !== false ? 'checked' : '') + (ed ? '' : ' disabled') + '> Activo</label></div>';
+      '<label class="check"><input type="checkbox" id="pv_activo" ' + (!p || p.activo !== false ? 'checked' : '') + (ed ? '' : ' disabled') + '> Activo</label></div>' + (corte ? '</details>' : '');
     if (p) {
-      var ings = Datos.lista('ingredientes').filter(function (i) { return i.proveedor === p.id; }).sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
-      html += '<h3>Ingredientes (' + ings.length + ')</h3><div class="tarjeta fina">' + (ings.length ? ings.map(function (i) { return '<div class="fila toca" onclick="A.ir(\'/ingrediente/' + jsq(i.id) + '\')"><span class="izq">' + esc(i.nombre) + '<br><span class="sub peq">' + esc(i.presentacion || '') + (i.precio ? ' · ' + euros(i.precio) : '') + '</span></span><span class="der">›</span></div>'; }).join('') : '<p class="sub peq">Ninguno todavía: el proveedor se elige en la ficha de cada ingrediente.</p>') + '</div>';
+      var ings = ingsDeProv(p.id).sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
+      html += '<h3>Ingredientes (' + ings.length + ')</h3><div class="tarjeta fina">' + (ings.length ? ings.map(function (i) { var f = formatosProv(i, p.id)[0] || i; return '<div class="fila toca" onclick="A.ir(\'/ingrediente/' + jsq(i.id) + '\')"><span class="izq">' + esc(i.nombre) + '<br><span class="sub peq">' + esc(f.presentacion || '') + (f.precio ? ' · ' + euros(f.precio) : '') + '</span></span><span class="der">›</span></div>'; }).join('') : '<p class="sub peq">Ninguno todavía: añádelos con «Pasar factura» o en la ficha de cada ingrediente.</p>') + '</div>';
     }
     if (ed && p) html += '<div class="fila-btns"><button class="btn peligro" onclick="A.borrarProv(\'' + jsq(p.id) + '\')">Eliminar</button></div>';
     pintar(html);
     A._prov.campos = C.map(function (c) { return c[0]; });
   }
+  // =====================================================================
+  // 0.15.5 · PASAR FACTURA: mantenimiento de ingredientes desde el proveedor (sin eventos)
+  // =====================================================================
+  /** Formatos de este ingrediente que sirve el proveedor (primero los activos y el habitual). */
+  function formatosProv(i, pid) {
+    var v = function (f) { return (f.activo === false ? 2 : 0) + (f.habitual ? 0 : 1); };
+    return formatosDe(i).filter(function (f) { return f.proveedor === pid; }).sort(function (a, b) { return v(a) - v(b); });
+  }
+  /** Todo lo que se le compra a un proveedor, sea o no el habitual. */
+  function ingsDeProv(pid) { return Datos.lista('ingredientes').filter(function (i) { return i.proveedor === pid || (i.formatos || []).some(function (f) { return f.proveedor === pid; }); }); }
+  function cuentaPorProv() {
+    var m = {};
+    Datos.lista('ingredientes').forEach(function (i) { var ya = {}; [i.proveedor].concat((i.formatos || []).map(function (f) { return f.proveedor; })).forEach(function (p) { if (p && !ya[p]) { ya[p] = 1; m[p] = (m[p] || 0) + 1; } }); });
+    return m;
+  }
+  function telProv(t) { return t ? '<a href="tel:' + esc(String(t).replace(/[^0-9+]/g, '')) + '" onclick="event.stopPropagation()">' + esc(t) + '</a>' : ''; }
+  /** «1.250,50» → 1250.5. En cantidades, «1.000» son mil; en precios, «1.250» es 1,25. */
+  function numFac(v, esCantidad) {
+    var t = String(v == null ? '' : v).replace(/[€\s]/g, ''); if (!t) return 0;
+    if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.');
+    else if (esCantidad && /^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+    return /^\d*\.?\d*$/.test(t) && t !== '.' ? Number(t) : NaN;
+  }
+  function numTxt(n) { return n ? String(n).replace('.', ',') : ''; }
+  function factura(pid) {
+    var f = estado.fact || (estado.fact = { fecha: hoyT(), hechos: {} });
+    if (pid && f.prov !== pid) { f.prov = pid; f.fecha = hoyT(); f.q = ''; f.ver = 60; }
+    return f;
+  }
+  function claveFac(iid) { return estado.fact.prov + '|' + estado.fact.fecha + '|' + iid; }   // otra fecha = otra factura
+  function vFactura(pid, iid) {
+    if (!puedoProveedores()) { titulo('Pasar factura', '/compras'); pintar('<div class="vacio">Las facturas las pasan administración o la supervisora.</div>'); return; }
+    if (A._ing && A._ing.fac && !iid) A._ing = null;
+    if (!pid) { vFacProv(); return; }
+    var p = Datos.uno('proveedores', pid); if (!p) { ir('/factura'); return; }
+    factura(pid);
+    if (iid) vFacArt(p, iid); else vFacLista(p);
+  }
+  // ---- 1. Proveedor ----
+  function vFacProv() {
+    titulo('Pasar factura', '/compras');
+    var l = proveedoresLista().filter(function (p) { return p.activo !== false; }), n = cuentaPorProv();
+    pintar('<div class="btns-arriba"><button class="btn" onclick="A.ir(\'/proveedor/nuevo\')">+ Nuevo proveedor</button></div><h3 style="margin-top:0">¿De quién es la factura?</h3>' +
+      '<input class="entrada" id="facBP" placeholder="Buscar proveedor…" aria-label="Buscar proveedor" style="margin-bottom:10px"><div id="facLP"></div>');
+    function lista(q) {
+      q = norm(q);
+      $('#facLP').innerHTML = l.filter(function (p) { return !q || norm(p.nombre).indexOf(q) >= 0; }).map(function (p) {
+        return '<div class="tarjeta toca prov" onclick="A.ir(\'/factura/' + jsq(p.id) + '\')"><b>' + esc(p.nombre) + '</b>' + (p.localidad ? ' <span class="sub peq">· ' + esc(p.localidad) + '</span>' : '') +
+          '<div class="sub peq">' + [telProv(p.telefono), esc(p.canal || ''), plural(n[p.id] || 0, 'artículo', 'artículos')].filter(Boolean).join(' · ') + '</div></div>';
+      }).join('') || '<div class="vacio">' + (l.length ? 'No hay ningún proveedor con ese nombre.' : 'Aún no hay proveedores.') + '</div>';
+    }
+    lista(''); $('#facBP').oninput = function () { lista(this.value); };
+  }
+  // ---- 2. Sus artículos ----
+  function vFacLista(p) {
+    var F = factura(p.id); titulo('Pasar factura', '/factura');
+    var dat = [[p.contacto ? esc(p.contacto) : '', telProv(p.telefono), telProv(p.telefono2)].filter(Boolean).join(' · '),
+      p.correo ? '<a href="mailto:' + esc(p.correo) + '">' + esc(p.correo) + '</a>' : '',
+      p.canal || p.diaPedido || p.plazoEntrega ? 'Pedido: ' + esc([p.canal, p.diaPedido, p.plazoEntrega ? 'entrega ' + p.plazoEntrega : ''].filter(Boolean).join(' · ')) : ''].filter(Boolean);
+    pintar('<div class="tarjeta fac-prov"><div class="fac-cab"><b>' + esc(p.nombre) + '</b><button class="enlace" onclick="A.ir(\'/factura\')">Cambiar</button></div>' +
+      '<div class="sub">' + (dat.join('<br>') || 'Sin teléfono ni correo.') + '</div><button class="enlace" onclick="A.ir(\'/proveedor/' + jsq(p.id) + '\')">Editar datos</button>' +
+      '<label class="fac-fecha"><span>Fecha de la factura</span><input class="entrada" type="date" id="facFecha" max="' + hoyT() + '" value="' + esc(F.fecha) + '"></label></div>' +
+      '<input class="entrada" id="facB" placeholder="Buscar artículo…" aria-label="Buscar en sus artículos o en todo el catálogo" value="' + esc(F.q || '') + '" style="margin-bottom:10px"><div id="facL"></div>');
+    var suyos = ingsDeProv(p.id).sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); }), esSuyo = {};
+    suyos.forEach(function (i) { esSuyo[i.id] = 1; });
+    function fila(i, f, otro) {
+      var h = F.hechos[claveFac(i.id)];
+      return '<div class="fila toca" onclick="A.ir(\'/factura/' + jsq(p.id) + '/' + jsq(i.id) + '\')"><span class="izq"><b>' + esc(i.nombre) + '</b>' + (h ? ' <span class="etiqueta ok">✓ pasado</span>' : '') +
+        '<br><span class="sub peq">' + esc([otro ? nombreProv(f.proveedor) || 'sin proveedor' : '', f.presentacion || 'sin presentación', f.marca].filter(Boolean).join(' · ')) + '</span></span>' +
+        '<span class="der">' + (f.precio > 0 ? euros(f.precio) : '<span class="fac-sin">sin precio</span>') + '<br><span class="sub peq">' + (h ? (h.antes === h.precio ? 'igual' : h.antes ? 'antes ' + euros(h.antes) : 'primer precio') : f.precio > 0 && f.precioFecha ? esc(fechaCorta(f.precioFecha)) : '') + '</span></span></div>';
+    }
+    function lista() {
+      var q = norm(F.q), pal = q.split(' ').filter(Boolean);
+      var casa = function (i) { var t = norm([i.nombre, i.marca].concat((i.formatos || []).map(function (f) { return (f.marca || '') + ' ' + (f.ref || ''); })).join(' ')); return pal.every(function (w) { return t.indexOf(w) >= 0; }); };
+      var hecho = function (i) { return F.hechos[claveFac(i.id)] ? 0 : 1; };
+      var l = (q ? suyos.filter(casa) : suyos.slice()).sort(function (a, b) { return hecho(a) - hecho(b); }), nH = suyos.filter(function (i) { return !hecho(i); }).length, ver = F.ver || 60;
+      var h = '<div class="tarjeta fina"><b>Sus artículos</b> <span class="sub">· ' + (q ? l.length + ' con «' + esc(F.q.trim()) + '»' : nH ? plural(nH, 'pasado', 'pasados') + ' de ' + suyos.length : suyos.length) + '</span>' +
+        (l.slice(0, ver).map(function (i) { return fila(i, formatosProv(i, p.id)[0] || formatoHabitual(i)); }).join('') || '<p class="sub peq">' + (q ? 'Ninguno con ese nombre.' : 'Todavía ninguno. Búscalo arriba o créalo.') + '</p>') +
+        (l.length > ver ? '<button class="enlace" id="facMas">Ver más (' + (l.length - ver) + ')</button>' : '') + '</div>';
+      if (q.length >= 2) {
+        var ot = Datos.lista('ingredientes').filter(function (i) { return !esSuyo[i.id] && casa(i); }).sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
+        if (ot.length) h += '<div class="tarjeta fina" id="facOtros"><b>En el catálogo, de otros</b> <span class="sub">· al guardar se añade a este proveedor</span>' + ot.slice(0, 30).map(function (i) { return fila(i, formatoHabitual(i), true); }).join('') + (ot.length > 30 ? '<p class="sub peq">Hay ' + (ot.length - 30) + ' más: escribe otra palabra.</p>' : '') + '</div>';
+      }
+      h += '<div class="tarjeta fina"><b>¿No está?</b><br><button class="enlace" id="facCrear">+ Crear ' + (q ? '«' + esc(cap(F.q.trim())) + '»' : 'artículo') + '</button></div>';
+      $('#facL').innerHTML = h;
+      if ($('#facMas')) $('#facMas').onclick = function () { F.ver = ver + 100; lista(); };
+      $('#facCrear').onclick = function () { A._ing = null; F.nombre = q ? cap(F.q.trim()) : ''; ir('/factura/' + p.id + '/nuevo'); };
+    }
+    lista();
+    $('#facB').oninput = function () { F.q = this.value; F.ver = 60; lista(); };
+    $('#facFecha').onchange = function () { if (!this.value || this.value > hoyT()) { toast('Pon la fecha de la factura, de hoy o anterior.'); this.value = F.fecha; return; } F.fecha = this.value; lista(); };
+  }
+  // ---- 3 y 4. Un artículo: el que ya existe (detalles plegados) o uno nuevo (abiertos) ----
+  function nuevoEstadoFac(p, i) {
+    var s = { fac: p.id, id: i ? i.id : 'nuevo', sel: i ? i.alergenos.slice() : [], tr: i && i.trazas ? i.trazas.slice() : [], fuente: '', off: '', prop: null, solo: null, tocado: null, manual: false, prAb: !i, detAb: !i, forzar: false };
+    var cat = categorias().indexOf('Despensa') >= 0 ? 'Despensa' : categorias()[0];
+    s.b = i ? { nombre: i.nombre, unidad: i.unidad, categoria: i.categoria, familia: i.familia || '', congelado: !!i.congelado, marca: '' } : { nombre: factura(p.id).nombre || '', unidad: 'g', categoria: cat, familia: '', congelado: false, marca: '' };
+    s.nom0 = s.b.nombre;
+    s.al0 = JSON.stringify([ordenAl(s.sel), ordenAl(s.tr)]);
+    // El formato que se actualiza: el de este proveedor; si el ingrediente aún no tiene proveedor, ese mismo; si no, uno nuevo
+    var f = i ? formatosProv(i, p.id)[0] : null, h = i ? formatoHabitual(i) : null;
+    if (!f && h && !h.proveedor) f = h;
+    ponFormatoFac(s, f);
+    return s;
+  }
+  function ponFormatoFac(s, f) {
+    s.f0 = f ? Object.assign({}, f) : null;
+    s.x = f ? { pres: f.presentacion || '', cant: numTxt(f.cantPres), precio: f.precio > 0 ? f.precio.toFixed(2).replace('.', ',') : '', marca: f.marca || '', ref: f.ref || '' } : { pres: '', cant: '', precio: '', marca: '', ref: '' };
+    s.b.marca = s.x.marca; s.forzar = false;
+  }
+  function facViejo(s) { var f = s.f0; return !!(f && f.precio > 0 && f.precioFecha && f.precioFecha > estado.fact.fecha); }
+  function vFacArt(p, iid) {
+    var F = factura(p.id), i = iid === 'nuevo' ? null : Datos.uno('ingredientes', iid);
+    if (iid !== 'nuevo' && !i) { ir('/factura/' + p.id); return; }
+    var s = A._ing && A._ing.fac === p.id && A._ing.id === iid ? A._ing : nuevoEstadoFac(p, i), b = s.b, x = s.x;
+    A._ing = s; s.repintar = function () { vFacArt(p, iid); };
+    titulo(i ? i.nombre : 'Artículo nuevo', '/factura/' + p.id); document.body.classList.add('dedo');
+    var suyos = i ? formatosProv(i, p.id) : [], otros = i ? formatosDe(i).filter(function (f) { return f.proveedor && f.proveedor !== p.id && f.activo !== false; }) : [];
+    s.zona = function () {
+      return '<h3>Toca los alérgenos que contiene</h3>' + htmlProponerAl(s, i) + selectorAl(s.sel, 'A.togAlIng') + '<button type="button" class="enlace" onclick="A.nuevoPropio(\'ing\')">+ Otro que no está en la lista (miel, girasol, kiwi…)</button>' +
+        (window.CONFIG.TRAZAS ? '<h3>Puede contener trazas de</h3>' + selectorAl(s.tr, 'A.togTrIng') : '');
+    };
+    var campo = function (id, t, v, ph, mas) { return '<label class="campo"><span>' + t + '</span><input class="entrada" id="' + id + '" value="' + esc(v) + '" placeholder="' + esc(ph || '') + '"' + (mas || '') + '></label>'; }, dec = ' inputmode="decimal" autocomplete="off"';
+    var html = '<div class="guardar-fijo"><button class="btn" onclick="A.facGuardar()">' + (i ? 'Guardar y siguiente' : 'Crear y siguiente') + '</button><p class="error-txt" id="iErr" role="alert" hidden></p></div>' +
+      '<div class="tarjeta fina fac-prov"><b>' + esc(p.nombre) + '</b><div class="sub">' + [telProv(p.telefono), 'Factura del ' + esc(fechaCorta(F.fecha))].filter(Boolean).join(' · ') + '</div></div>';
+    html += '<div class="tarjeta">' + campo('iNom', 'Nombre', b.nombre, 'Merluza empanada congelada') + '<div id="iParec" class="sub peq"></div>' + (i ? '' :
+      '<label class="campo"><span>Unidad de las recetas</span></label><div class="chips" style="margin-bottom:12px">' + UNIDADES.map(function (u) { return '<button type="button" class="chip' + (b.unidad === u ? ' activo' : '') + '" onclick="A.unidadIng(\'' + u + '\')">' + u + '</button>'; }).join('') + '</div>');
+    if (i && !suyos.length) html += '<p class="sub peq">' + (s.f0 ? 'Aún no tiene proveedor: al guardar será ' + esc(p.nombre) + '.' : 'Aún no se le compra a este proveedor: al guardar se añade. El habitual sigue siendo ' + esc(nombreProv(i.proveedor) || 'el mismo') + '.') + '</p>';
+    if (suyos.length > 1 || (suyos.length && !s.f0)) html += '<label class="campo"><span>Qué presentación viene en la factura</span><select class="entrada" id="facFmt">' + suyos.map(function (f) { return '<option value="' + esc(f.id) + '"' + (s.f0 && s.f0.id === f.id ? ' selected' : '') + '>' + esc([f.presentacion || 'sin presentación', f.marca, f.precio ? euros(f.precio) : ''].filter(Boolean).join(' · ')) + '</option>'; }).join('') + '<option value=""' + (s.f0 ? '' : ' selected') + '>Otra distinta (se guarda aparte)</option></select></label>';
+    html += '<div class="dos">' + campo('facPres', 'Presentación', x.pres, 'caja de 5 kg') + campo('facCant', 'Cuánto trae (' + esc(b.unidad) + ')', x.cant, b.unidad === 'ud.' ? '24' : '5000', dec) + '</div>' +
+      '<div class="dos">' + campo('facPrecio', 'Precio sin IVA (€)', x.precio, '0,00', dec) + campo('facMarca', 'Marca', x.marca, '(opcional)') + '</div><div id="facInfo" class="fac-info"></div>' +
+      (suyos.length === 1 && s.f0 ? '<button type="button" class="enlace" id="facOtra">+ Es otra presentación (guardar las dos)</button>' : '') + '</div>';
+    html += '<details class="tarjeta fina pleg" id="facDet"' + (s.detAb ? ' open' : '') + '><summary><span class="izq"><b>Detalles</b><br><span class="sub">' + (i ? esc([i.categoria, i.familia, i.alergenos.length ? 'contiene ' + nombresAl(i.alergenos) : ''].filter(Boolean).join(' · ')) : 'Categoría, familia y alérgenos') + '</span></span></summary><div style="padding-top:8px">' +
+      '<label class="campo"><span>Categoría</span><select class="entrada" id="iCat">' + categoriasConUsadas([{ categoria: b.categoria }]).map(function (c) { return '<option' + (b.categoria === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></label>' +
+      campo('iFam', 'Familia', b.familia, '(opcional)') + campo('facRef', 'Referencia del proveedor', x.ref, '(opcional)') + '<label class="check"><input type="checkbox" id="iCong"' + (b.congelado ? ' checked' : '') + '> Congelado</label><div id="alZona">' + s.zona() + '</div>' +
+      (i ? '<button type="button" class="enlace" onclick="A.ir(\'/ingrediente/' + jsq(i.id) + '\')">Abrir la ficha completa ›</button>' : '') + '</div></details>';
+    if (otros.length) html += '<div class="tarjeta fina"><b>Otros proveedores</b>' + otros.map(function (f) { var pb = precioBase(f, b.unidad); return '<div class="precio-f"><span class="izq">' + esc(nombreProv(f.proveedor) || '—') + ' <span class="sub peq">' + esc([f.presentacion, f.precio ? euros(f.precio) : 'sin precio'].filter(Boolean).join(' · ')) + '</span>' + (f.habitual ? ' <span class="etiqueta ok">habitual</span>' : '') + '</span><b>' + (pb != null ? euros(pb) + '/' + uBase(b.unidad) : '') + '</b></div>'; }).join('') + '</div>';
+    pintar(html);
+    function info() {
+      var n = { precio: numFac(x.precio), cantPres: numFac(x.cant, true) }, pb = precioBase(n, b.unidad), f = s.f0, pa = f ? precioBase(f, b.unidad) : null, h = '';
+      if (pb != null) h += '<b>' + euros(pb) + '/' + uBase(b.unidad) + '</b>';
+      if (f && f.precio > 0) h += (h ? ' · ' : '') + 'último: ' + euros(f.precio) + (f.precioFecha ? ' (' + esc(fechaCorta(f.precioFecha)) + ')' : '');
+      if (pb != null && pa && (pb > pa * 1.5 || pb < pa / 1.5)) h += '<div class="fac-ojo">⚠︎ Cambia mucho por ' + uBase(b.unidad) + ' (antes ' + euros(pa) + '): comprueba el precio y cuánto trae.</div>';
+      if (marcaNueva(s)) h += '<div class="fac-ojo">⚠︎ Marca distinta: mira los alérgenos en la etiqueta. Quedará sin confirmar.</div>';
+      if (facViejo(s)) h += '<div class="fac-ojo">⚠︎ El último precio es posterior a esta factura: no se cambiarán el precio ni la presentación.<label class="check"><input type="checkbox" id="facForzar"' + (s.forzar ? ' checked' : '') + '> Usar los de esta factura</label></div>';
+      $('#facInfo').innerHTML = h; $('#facInfo').hidden = !h;
+      if ($('#facForzar')) $('#facForzar').onchange = function () { s.forzar = this.checked; };
+    }
+    function parecidos() {
+      var d = $('#iParec'), l; if (!d) return;
+      if (i) {   // 0.15.5: nombre nuevo de uno que ya existe
+        var cambia = b.nombre.trim() && b.nombre.trim() !== i.nombre, u = usosIngrediente(i.id);
+        d.innerHTML = cambia ? '<div class="fac-ojo" style="margin:0 0 12px">Antes: «' + esc(i.nombre) + '». ' + (u ? 'Se usa en ' + plural(u, 'plato', 'platos') + ': el nombre cambiará también ahí. ' : '') + 'Si es otro producto, mejor crea uno nuevo.</div>' : '';
+        return;
+      }
+      l = ingParecidos(b.nombre, '');
+      d.innerHTML = l.length ? '<div class="fac-ojo" style="margin:0 0 12px">⚠︎ Parecidos: ' + l.map(function (y) { return '<a href="#/factura/' + esc(p.id) + '/' + esc(y.id) + '">' + esc(y.nombre) + '</a>'; }).join(' · ') + '. Si es el mismo producto, tócalo en vez de crear otro.</div>' : '';
+    }
+    info(); parecidos();
+    $('#facPres').oninput = function () { x.pres = this.value; };
+    $('#facCant').oninput = function () { x.cant = this.value; info(); };
+    $('#facPrecio').oninput = function () { x.precio = this.value; info(); };
+    $('#facMarca').oninput = function () { x.marca = b.marca = this.value; info(); };
+    $('#facRef').oninput = function () { x.ref = this.value; };
+    $('#iCat').onchange = function () { b.categoria = this.value; };
+    $('#iFam').oninput = function () { b.familia = this.value; }; desplegable('iFam', familiasIng);
+    $('#iCong').onchange = function () { b.congelado = this.checked; alSolo(s); };
+    $('#facDet').ontoggle = function () { s.detAb = this.open; };
+    if ($('#facFmt')) $('#facFmt').onchange = function () { var v = this.value; ponFormatoFac(s, suyos.filter(function (f) { return f.id === v; })[0]); repintaIng(s); };
+    if ($('#facOtra')) $('#facOtra').onclick = function () { ponFormatoFac(s, null); repintaIng(s); $('#facPres').focus(); };
+    $('#iNom').oninput = function () { b.nombre = this.value; parecidos(); };
+    if (!i) {
+      $('#iNom').onchange = $('#facMarca').onchange = function () { trasToque(function () { alSolo(s); }); };
+      cargarCatal().catch(function () {}); if (b.nombre) alSolo(s);
+    }
+  }
+  /** Marca que este ingrediente no tenía en ningún formato, cuando ya había alguna. */
+  function marcaNueva(s) {
+    var i = s.id === 'nuevo' ? null : Datos.uno('ingredientes', s.id), m = norm(s.x.marca); if (!i || !m || noAlimento(i)) return false;
+    var ya = formatosDe(i).map(function (f) { return norm(f.marca); }).filter(Boolean);
+    return ya.length > 0 && ya.indexOf(m) < 0;
+  }
+  function guardarFactura() {
+    var s = A._ing; if (!s || !s.fac || !puedoProveedores()) return;
+    var F = estado.fact, x = s.x, b = s.b, mal = function (t, id) { var e = $('#iErr'); e.textContent = t; e.hidden = false; if (id && $(id)) $(id).focus(); };
+    var precio = numFac(x.precio), cant = numFac(x.cant, true), i = s.id === 'nuevo' ? null : Datos.uno('ingredientes', s.id), pid = s.fac;
+    if (s.id !== 'nuevo' && !i) { mal('Ese ingrediente ya no existe.'); return; }
+    if (!b.nombre.trim()) { mal('Escribe el nombre.', '#iNom'); return; }
+    if (isNaN(cant)) { mal('Revisa cuánto trae: solo números.', '#facCant'); return; }
+    if (isNaN(precio)) { mal('Revisa el precio: solo números.', '#facPrecio'); return; }
+    if (x.pres.trim() && !(cant > 0)) { mal('Pon cuánto trae la presentación.', '#facCant'); return; }
+    if (!(precio > 0) && (i || x.precio.trim())) { mal('Escribe el precio.', '#facPrecio'); return; }
+    precio = Math.round(precio * 100) / 100;
+    if (x.precio.trim() && !(precio > 0)) { mal('El precio es menor de un céntimo: pon el de la presentación entera.', '#facPrecio'); return; }
+    var lf = i ? formatosDe(i) : [], f = s.f0 ? lf.filter(function (y) { return y.id === s.f0.id; })[0] : null, antes = f ? f.precio : 0;
+    var nomAnt = i ? i.nombre : '', viejo = facViejo(s) && !s.forzar, marcaMal = marcaNueva(s) && !viejo;
+    if (!f) { f = { id: idFormatoNuevo(lf), precio: 0, precioFecha: '', activo: true, habitual: !lf.length }; lf.push(f); }
+    f.proveedor = pid; f.ref = x.ref.trim(); f.activo = true;
+    if (!viejo) {
+      f.presentacion = x.pres.trim(); f.cantPres = cant; f.marca = x.marca.trim();
+      f.precioFecha = precio > 0 ? F.fecha : ''; f.precio = precio;
+    }
+    var h = lf.filter(function (y) { return y.habitual; })[0] || lf[0];
+    if (i) {   // lo que no se ha tocado, como esté ahora mismo en los datos
+      if (JSON.stringify([ordenAl(s.sel), ordenAl(s.tr)]) === s.al0) { s.sel = i.alergenos.slice(); s.tr = (i.trazas || []).slice(); }
+      if (b.nombre === s.nom0) b.nombre = i.nombre;
+      b.unidad = i.unidad; b.seccion = i.seccion; b.hojaNec = i.hojaNec;
+    }
+    b.proveedor = h.proveedor; b.presentacion = h.presentacion; b.cantPres = h.cantPres; b.precio = h.precio; b.marca = h.marca;
+    s.fm = lf; s.precioFecha = h.precioFecha || '';
+    s.listo = function (id) {
+      var g = Datos.uno('ingredientes', id);
+      if (marcaMal && g) { g.revisar = true; g.revEtiqueta = ''; Datos.poner('ingredientes', g); }
+      F.hechos[pid + '|' + F.fecha + '|' + id] = { antes: antes, precio: f.precio }; F.q = ''; F.nombre = '';
+      toast('«' + b.nombre.trim() + '» ' + (i ? (nomAnt !== b.nombre.trim() ? '(antes «' + nomAnt + '») ' : '') + 'guardado' : 'creado') + (viejo ? ', sin cambiar el precio' : precio > 0 ? ': ' + euros(precio) + (antes && antes !== precio ? ' (antes ' + euros(antes) + ')' : '') : '') + (marcaMal ? '. Mira la etiqueta' : '') + '.');
+      volver('/factura/' + pid);
+    };
+    guardarIng();
+  }
+
   // ===== 0.8.6 · Familias de platos =====
   function usoFamilia(id) { return Datos.lista('platos').filter(function (p) { return p.familia === id; }).length; }
   function vFamilias() {
@@ -4414,13 +4641,13 @@
     titulo(i ? i.nombre : 'Nuevo ingrediente', '/ingredientes');
     var campos = ['nombre', 'unidad', 'categoria', 'familia', 'presentacion', 'cantPres', 'precio', 'precioFecha', 'congelado', 'seccion', 'marca', 'revEtiqueta', 'hojaNec', 'proveedor'];
     var b, sel;
-    if (A._ing && A._ing.id === id) { b = A._ing.b; sel = A._ing.sel; }
+    if (A._ing && A._ing.id === id && !A._ing.fac) { b = A._ing.b; sel = A._ing.sel; }
     else {
       b = {}; campos.forEach(function (k) { b[k] = i ? i[k] : ''; });
       if (!i) { b.unidad = 'g'; b.categoria = categorias().indexOf('Despensa') >= 0 ? 'Despensa' : categorias()[0]; b.cantPres = 0; b.congelado = false; }
       sel = i ? i.alergenos.slice() : [];
     }
-    var prevIng = A._ing && A._ing.id === id ? A._ing : null;
+    var prevIng = A._ing && A._ing.id === id && !A._ing.fac ? A._ing : null;
     A._ing = { id: id, b: b, sel: sel, repintar: function () { vIngredienteForm(id); },
       tr: prevIng && prevIng.tr ? prevIng.tr : (i && i.trazas ? i.trazas.slice() : []),
       fuente: prevIng ? prevIng.fuente : '', off: prevIng ? prevIng.off : '', prop: prevIng ? prevIng.prop : null,
@@ -4996,7 +5223,7 @@
     if (s.fuente) { datos.alFuente = s.fuente; if (s.off) datos.offCodigo = s.off; }
     if (window.CONFIG.TRAZAS) datos.trazas = ordenAl(s.tr || []);
     var previo = s.id === 'nuevo' ? null : Datos.uno('ingredientes', s.id);
-    datos.precioFecha = datos.precio > 0 ? ((previo && previo.precio === datos.precio && previo.precioFecha) || hoyT()) : '';
+    datos.precioFecha = s.precioFecha != null ? (datos.precio > 0 ? s.precioFecha : '') : datos.precio > 0 ? ((previo && previo.precio === datos.precio && previo.precioFecha) || hoyT()) : '';
     // 0.6.5: el formato habitual es lo de la ficha; los demás formatos van con él
     var lfm = (s.fm || []).map(function (f) { return f.habitual ? Object.assign({}, f, { proveedor: datos.proveedor, presentacion: datos.presentacion, cantPres: datos.cantPres, precio: datos.precio, precioFecha: datos.precioFecha, marca: datos.marca }) : f; });
     // 0.6.5: producto natural propuesto por el nombre → alérgenos claros (sin revisar etiqueta); lo demás, en duda
@@ -5006,8 +5233,8 @@
       var n = { alergenos: ordenAl(s.sel), revEtiqueta: '', revisar: !!s.fuente && !(porNombre && natural) };
       for (var k in datos) n[k] = datos[k];
       n.revisar = alQuedaEnDuda(n);   // 0.8.6: también si se marcan a mano
-      if (lfm.length > 1) ponerFormatos(n, lfm);
-      Datos.poner('ingredientes', n);
+      if (lfm.length > 1 || (lfm[0] && lfm[0].ref)) ponerFormatos(n, lfm);
+      var idN = Datos.poner('ingredientes', n).id;
       toast('Ingrediente creado');
     } else {
       var i = Datos.uno('ingredientes', s.id), tr0 = i.trazas;
@@ -5018,7 +5245,7 @@
       i.alergenos = ordenAl(s.sel);
       if (s.fuente) i.revisar = !(porNombre && natural) || !puedoConfirmarAl();
       else if (cambia) { i.revisar = alQuedaEnDuda(i) || !puedoConfirmarAl(); i.revEtiqueta = ''; }   // 0.8.6: si cambian a mano, hay que volver a mirar la etiqueta
-      if (lfm.length > 1 || Array.isArray(i.formatos)) ponerFormatos(i, lfm);
+      if (lfm.length > 1 || Array.isArray(i.formatos) || (lfm[0] && lfm[0].ref)) ponerFormatos(i, lfm);
       Datos.poner('ingredientes', i);
       if (cambia) {
         var nn = 0;
@@ -5033,7 +5260,8 @@
         toast(nn ? 'Guardado · ' + plural(nn, 'plato vuelve', 'platos vuelven') + ' a revisión' : 'Guardado');
       } else toast('Guardado');
     }
-    A._ing = null; volver('/ingredientes');
+    A._ing = null;
+    if (s.listo) s.listo(idN || s.id); else volver('/ingredientes');   // 0.15.5: «Pasar factura» sigue con la siguiente
   }
 
   // =====================================================================
@@ -5045,7 +5273,7 @@
     var hoy = hoyT();
     var margenGen = margenCompraGeneral();
     var prox = Datos.lista('eventos').filter(function (e) { return eventoConMenu(e) && !esSeguidor(e.id) && evU(e).salida >= hoy; }).map(evU).sort(function (a, b) { return a.entrada < b.entrada ? -1 : 1; });
-    var html = '<h3>Pedido por evento</h3>' + (prox.length ? prox.map(function (e) {
+    var html = (puedoProveedores() ? '<div class="btns-arriba"><button class="btn" onclick="A.ir(\'/factura\')">Pasar factura</button></div>' : '') + '<h3>Pedido por evento</h3>' + (prox.length ? prox.map(function (e) {
       var d = fechaD(e.entrada), tot = calcularCompra(e.id), ids = Object.keys(tot);
       var rev = ids.filter(function (k) { return lineaCompra(e.id, k).despensa; }).length;
       var hechos = ids.filter(function (k) { return lineaCompra(e.id, k).hecho; }).length;
@@ -5318,7 +5546,7 @@
     var con = filas.filter(function (x) { return x.f.length || pag[x.i.id]; }), vario = con.filter(function (x) { return x.f.length > 1; });
     var mejor = vario.filter(function (x) { var h = x.f.filter(function (y) { return y.f.habitual; })[0]; return h && h.b > x.f[0].b + 1e-9; });
     var fl = estado.preciosFiltro || 'todos';
-    var html = '<p class="sub">' + con.length + ' de ' + todos.length + ' ingredientes tienen precio. El precio se pone en la ficha, en la tabla o al recibir el pedido.</p>' +
+    var html = '<p class="sub">' + con.length + ' de ' + todos.length + ' ingredientes tienen precio. El precio se pone con «Pasar factura», en la ficha o al recibir el pedido.</p>' +
       '<div class="chips" style="margin-bottom:10px">' + [['todos', 'Todos', con.length], ['varios', 'Con varios precios', vario.length], ['mejor', 'Hay uno más barato', mejor.length]].map(function (x) { return '<button class="chip' + (fl === x[0] ? ' activo' : '') + '" onclick="A.preciosFiltro(\'' + x[0] + '\')">' + x[1] + ' (' + x[2] + ')</button>'; }).join('') + '</div>' +
       '<input class="entrada" id="buscaPre" placeholder="Buscar ingrediente…" style="margin-bottom:10px"><div id="listaPre"></div>';
     pintar(html);
@@ -7058,6 +7286,7 @@
       ['Eventos', 'Llegan de la app de gestión (con las personas de cada servicio y si la hora está por confirmar) y no se cambian aquí. Si un dato está mal, avisa por teléfono. Los pasados quedan archivados (Ver eventos pasados).'],
       ['Alergias', 'Llegan de la app de gestión siempre anónimas (A, B, C…), sin nombres. Si hace falta añadir alguna en cocina, puedes apuntarla a mano en la ficha del evento.'],
       ['Ingredientes', 'Compras → Ingredientes: nombre, unidad, presentación de compra (lata de 3 kg…), sección y alérgenos. Un producto comercial (merluza empanada congelada) es un solo ingrediente con los alérgenos de su etiqueta.'],
+      ['Pasar factura', 'Compras → Pasar factura (supervisora o administración): elige el proveedor o crea uno, pon la fecha y toca cada artículo para poner al día presentación, precio sin IVA y marca. Si no existe, créalo ahí mismo. No toca la compra de ningún evento.'],
       ['Platos', 'Platos → + Nuevo plato: nombre, tipo, familia y sus ingredientes con la cantidad para una persona. Los alérgenos salen solos. Queda pendiente de aprobar.'],
       ['Aprobar', 'La supervisora o administración abre el plato (aviso en el Panel) → Aprobar o Pedir corrección (las cocineras no pueden). Solo los aprobados se pueden poner en un menú.'],
       ['Asignar el menú', 'Evento → Por días → toca la comida o cena → modalidad → + Elegir primero, segundo y postre. En «Lista» se cambia todo rápido; en «Por familias» se revisa el equilibrio.'],
@@ -7087,7 +7316,7 @@
     if (a && a.isContentEditable) return true;
     if (cartelEdicion) return true;
     var h = (location.hash || '').slice(2).split('/');
-    return ['plato-editar', 'receta', 'ingrediente', 'gestor-demo'].indexOf(h[0]) >= 0 || (h[0] === 'personas' && !!h[1]);
+    return ['plato-editar', 'receta', 'ingrediente', 'gestor-demo', 'proveedor'].indexOf(h[0]) >= 0 || (h[0] === 'factura' && !!h[2]) || (h[0] === 'personas' && !!h[1]);
   }
   function refrescar() {
     if (editandoAhora()) { refrescoPendiente = true; return; }
@@ -7446,8 +7675,8 @@
     quitarIng: function (k) { borradorPlato.ingredientes.splice(k, 1); render(); },
     alIngPlato: function (id) { var i = Datos.uno('ingredientes', id); if (i) ventanaIng(i); },
     ingRapido: ingRapido, guardarPlato: guardarPlato,
-    unidadIng: function (u) { A._ing.b.unidad = u; vIngredienteForm(A._ing.id); },
-    guardarIng: guardarIng,
+    unidadIng: function (u) { A._ing.b.unidad = u; repintaIng(A._ing); },
+    guardarIng: guardarIng, facGuardar: guardarFactura,
     provSec: function (c) {
       var s = A._prov; if (!s) return;
       // guarda lo escrito antes de repintar
@@ -7464,10 +7693,12 @@
       if (!p.nombre) { var x = $('#pvErr'); x.textContent = 'Escribe el nombre de la empresa.'; x.hidden = false; return; }
       var otro = proveedoresLista().filter(function (o) { return o.id !== p.id && norm(o.nombre) === norm(p.nombre); })[0];
       if (otro) { var y = $('#pvErr'); y.textContent = 'Ya hay un proveedor con ese nombre.'; y.hidden = false; return; }
-      Datos.poner('proveedores', p); A._prov = null; toast('Proveedor guardado'); ir('/proveedores');
+      var deFac = /^\/factura/.test(anterior() || ''), nuevoP = s.id === 'nuevo';
+      p = Datos.poner('proveedores', p); A._prov = null; toast('Proveedor guardado');
+      if (deFac && nuevoP) { pilaNav.pop(); ir('/factura/' + p.id); } else if (deFac) volver('/factura/' + p.id); else ir('/proveedores');   // 0.15.5
     },
     borrarProv: function (id) {
-      var n = Datos.lista('ingredientes').filter(function (i) { return i.proveedor === id; }).length;
+      var n = ingsDeProv(id).length;
       if (n) { toast('Tiene ' + plural(n, 'ingrediente', 'ingredientes') + ': cámbialos de proveedor antes, o márcalo como inactivo.'); return; }
       confirmar('Se elimina el proveedor (queda en el historial).', 'Eliminar', function () { Datos.borrar('proveedores', id); A._prov = null; ir('/proveedores'); }, true);
     },

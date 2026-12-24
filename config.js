@@ -12,7 +12,7 @@ window.CONFIG = {
   PREFIJO: 'mm-menus-',
   NOMBRE_CASA: 'Casa María Madre',
   NOMBRE_APP: 'Menús',
-  VERSION: '0.15.4',
+  VERSION: '0.15.5',
   TRAZAS: true, // 0.5.11: trazas activadas
   QR_OPINIONES: false, // 0.11.0: QR del comedor: apagado hasta tener el puente A2.9 en la real
   TELEFONO_AVISO: ''
